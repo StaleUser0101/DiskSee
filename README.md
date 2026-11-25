@@ -1,6 +1,6 @@
 # DiskSee
 
-DiskSee is a terminal disk usage analyzer for Linux inspired by ncdu. Version 0.1.0 is a Textual interface prototype that uses sample data to preview storage usage and directory navigation. Filesystem scanning and deletion are planned for later.
+DiskSee is a read-only terminal disk usage analyzer for Linux inspired by ncdu. Version 0.1.0 scans directories in the background and displays allocated disk space.
 
 ## Development setup
 
@@ -11,13 +11,35 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -e .
 .venv/bin/disksee --version
 .venv/bin/disksee
+.venv/bin/disksee /path/to/directory
 ```
 
-Use ↑ and ↓ to select an entry, Enter to open a folder, Backspace to go up, or Q to quit. The dashboard shows total, used, and available sample storage. The path row shows the current directory's total size, and the listing shows each entry's size and share of that directory.
+## Using DiskSee
+
+DiskSee opens your home directory by default. Pass an optional directory path to start elsewhere. The dashboard shows the selected filesystem's total, used, and available space. The path row shows the current directory's allocated size, including directory metadata. Entries are sorted by allocated size, largest first, and percentages are relative to that directory total. The scanner also calculates apparent sizes internally.
+
+| Key | Action |
+| --- | --- |
+| ↑ / ↓ | Move the selection |
+| Enter | Open the selected directory |
+| Backspace | Scan the parent directory |
+| Esc | Cancel the current scan and show partial results |
+| Q | Quit |
+
+Background scans include hidden entries, count hard links once per scan, and account for symlink entries without following their targets. The header reports progress and identifies empty directories, incomplete scans, and cancelled scans. A `!` beside an entry indicates a filesystem error in the entry or one of its descendants.
 
 DiskSee uses monochrome Nerd Font icons when Fontconfig detects a compatible installed Nerd Font and simple Unicode markers otherwise. The interface follows the terminal's background, including transparency if enabled in the terminal.
 
-Run the prototype tests with:
+## Known limitations
+
+- Navigation starts a fresh scan. The listing appears when the scan finishes or cancellation is processed.
+- Cancellation is cooperative. It takes effect between filesystem operations, so a blocked filesystem call can delay it.
+- Scans read the live filesystem. Files can change or disappear during a scan, and inaccessible entries can leave totals incomplete.
+- The scanner skips entries on other devices by default. Same-device bind mounts can still be traversed.
+
+## Tests
+
+Run the test suite from the project directory.
 
 ```sh
 .venv/bin/python -m unittest discover -s tests -v
