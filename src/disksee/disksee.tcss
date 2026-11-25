@@ -1,0 +1,78 @@
+Screen {
+    background: ansi_default;
+    color: $foreground;
+    padding: 0 1;
+}
+
+#top {
+    height: 1;
+}
+
+#brand {
+    width: 1fr;
+    color: $accent;
+    text-style: bold;
+}
+
+#scan-status {
+    width: auto;
+    color: $disksee-muted;
+}
+
+#storage {
+    height: 2;
+    margin-top: 1;
+}
+
+.metric {
+    width: 1fr;
+    height: 2;
+}
+
+#capacity {
+    height: 1;
+}
+
+#location {
+    height: 1;
+    margin-top: 1;
+}
+
+#directory {
+    width: 1fr;
+    color: $accent;
+    text-style: bold;
+}
+
+#directory-size {
+    width: auto;
+    margin-left: 1;
+    text-style: bold;
+}
+
+#entries {
+    height: 1fr;
+    background: transparent;
+    color: $foreground;
+    scrollbar-size: 1 1;
+}
+
+#entries > .datatable--header {
+    background: $surface;
+    color: $foreground;
+    text-style: bold;
+}
+
+#entries > .datatable--cursor {
+    background: $disksee-selection;
+    color: auto;
+}
+
+#shortcuts {
+    height: 1;
+    color: $foreground;
+}
+
+.compact #storage, .compact #location {
+    margin-top: 0;
+}

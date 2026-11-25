@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "disksee"
+version = "0.1.0"
+description = "A terminal disk usage analyzer for Linux"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = ["textual>=8.2.8,<9"]
+
+[project.scripts]
+disksee = "disksee.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+disksee = ["*.tcss"]
