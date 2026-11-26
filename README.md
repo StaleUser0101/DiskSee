@@ -16,7 +16,7 @@ python3 -m venv .venv
 
 ## Using DiskSee
 
-DiskSee opens your home directory by default. Pass an optional directory path to start elsewhere. The dashboard shows the selected filesystem's total, used, and available space. The path row shows the current directory's allocated size, including directory metadata. Entries are sorted by allocated size, largest first, by default. Percentages are relative to the directory total. The scanner also calculates apparent sizes internally.
+DiskSee opens your home directory by default. Pass an optional directory path to start elsewhere. The dashboard shows the selected filesystem's actual total, used, and available space. The path row shows the current directory's size, including directory metadata, and labels the measurement `Allocated:` or `Apparent:`. DiskSee starts in allocated mode and sorts largest first. Percentages are relative to the directory total.
 
 | Key | Action |
 | --- | --- |
@@ -24,13 +24,16 @@ DiskSee opens your home directory by default. Pass an optional directory path to
 | Enter | Open the selected directory |
 | Backspace | Scan the parent directory |
 | Esc | Cancel the current scan and show partial results |
-| S | Toggle between allocated size (largest first) and case-insensitive name (A–Z) |
+| S | Toggle between size (largest first) and case-insensitive name (A–Z) |
 | O | Reverse the current sort order |
+| A | Toggle between allocated disk space and apparent (logical) size |
 | R | Refresh the current directory and filesystem capacity |
 | D | Choose a mounted drive |
 | Q | Quit |
 
 Refresh keeps the current listing visible while rescanning and preserves the sort order and selected entry if it still exists in the new results. While a scan is active, DiskSee ignores additional refresh and navigation requests until the scan finishes or cancellation is processed.
+
+Allocated size measures the disk blocks charged to an entry. Apparent size measures its logical length, so sparse files can appear much larger in this mode. Switching measurements uses the current scan results and updates sizes, bars, percentages, and size ordering. The measurement and selection are preserved across navigation and refresh where applicable. The filesystem dashboard continues to show actual usage in both modes.
 
 ### Drives picker
 

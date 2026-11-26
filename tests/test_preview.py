@@ -41,6 +41,68 @@ async def wait_for_scan(app, pilot):
 
 
 class InterfaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_size_mode_uses_cached_results_and_survives_navigation_and_refresh(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folder = root / "folder"
+            folder.mkdir()
+            sparse = folder / "sparse"
+            with sparse.open("wb") as file:
+                file.truncate(8 * 1024 * 1024)
+            dense = root / "dense"
+            dense.write_bytes(b"x" * 131072)
+
+            with patch("disksee.app.scan", wraps=scan) as scan_mock:
+                app = DiskSee(path=root, theme_path=root / "colors.toml")
+                async with app.run_test(size=(100, 28)) as pilot:
+                    await wait_for_scan(app, pilot)
+                    table = app.query_one(DataTable)
+                    dashboard = ("total", "used", "available", "capacity")
+                    actual = [app.query_one(f"#{key}", Static).content for key in dashboard]
+                    self.assertEqual([entry.path for entry in app.entries], [dense, folder])
+                    self.assertIn("A Size Mode", app.query_one("#shortcuts", Static).content.plain)
+                    table.move_cursor(row=1)
+                    old_bar = table.get_row_at(1)[2].plain
+                    await pilot.press("a")
+                    self.assertEqual([entry.path for entry in app.entries], [folder, dense])
+                    self.assertEqual(app.selected_path(), folder)
+                    size = app.entries[0].usage.apparent_bytes
+                    total = app.result.usage.apparent_bytes
+                    size_label = app.query_one("#directory-size", Static)
+                    self.assertEqual(size_label.content, f"Apparent: {format_size(total)}")
+                    self.assertEqual(table.get_row_at(0)[1].strip(), format_size(size))
+                    self.assertEqual(table.get_row_at(0)[3], f"{size / total:5.1%}")
+                    self.assertNotEqual(table.get_row_at(0)[2].plain, old_bar)
+                    self.assertEqual(actual, [app.query_one(f"#{key}", Static).content for key in dashboard])
+                    self.assertEqual(scan_mock.call_count, 1)
+
+                    await pilot.resize_terminal(22, 10)
+                    await pilot.pause()
+                    self.assertTrue(size_label.content.startswith("Apparent: "))
+                    self.assertLessEqual(len(size_label.content), size_label.size.width)
+                    self.assertLessEqual(size_label.region.right, 21)
+                    await pilot.resize_terminal(100, 28)
+                    await pilot.pause()
+
+                    await pilot.press("enter")
+                    await wait_for_scan(app, pilot)
+                    self.assertEqual(app.path, folder)
+                    self.assertEqual(table.get_row_at(0)[1].strip(), "8 MiB")
+                    with sparse.open("r+b") as file:
+                        file.truncate(16 * 1024 * 1024)
+                    await pilot.press("r")
+                    await wait_for_scan(app, pilot)
+                    self.assertEqual(table.get_row_at(0)[1].strip(), "16 MiB")
+                    self.assertEqual(app.selected_path(), sparse)
+                    await pilot.press("backspace")
+                    await wait_for_scan(app, pilot)
+                    self.assertEqual(app.selected_path(), folder)
+                    self.assertTrue(app.apparent_size)
+                    await pilot.press("a")
+                    self.assertEqual([entry.path for entry in app.entries], [dense, folder])
+                    self.assertEqual(app.selected_path(), folder)
+                    self.assertEqual(scan_mock.call_count, 4)
+
     async def test_refresh_updates_usage_capacity_counts_and_selection(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -225,7 +287,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 total = app.result.usage.allocated_bytes
                 self.assertEqual(table.get_row_at(0)[1].strip(), format_size(size))
                 self.assertEqual(table.get_row_at(0)[3], f"{size / total:5.1%}")
-                self.assertEqual(app.query_one("#directory-size", Static).content, format_size(total))
+                self.assertEqual(app.query_one("#directory-size", Static).content, f"Allocated: {format_size(total)}")
                 for metric in ("total", "used", "available"):
                     amount = getattr(app.result.capacity, f"{metric}_bytes")
                     self.assertIn(format_size(amount), app.query_one(f"#{metric}", Static).render().plain)

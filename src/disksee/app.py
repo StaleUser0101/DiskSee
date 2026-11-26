@@ -76,6 +76,7 @@ class DiskSee(App):
         Binding("escape", "cancel_scan", "Cancel scan"),
         Binding("s", "toggle_sort", "Sort"),
         Binding("o", "reverse_sort", "Reverse"),
+        Binding("a", "toggle_size_mode", "Size Mode"),
         Binding("r", "refresh_directory", "Refresh"),
         Binding("d", "select_storage", "Drives"),
         Binding("q", "quit", "Quit"),
@@ -94,6 +95,7 @@ class DiskSee(App):
         self.scan_progress = ScanProgress(0, 0, 0)
         self.sort_mode: SortMode = "size"
         self.sort_reversed = False
+        self.apparent_size = False
         self.folder_icon, self.file_icon = (
             ("\uf07b", "\uf15b") if nerd_font_has("f07b f15b") else ("▸", "▫")
         )
@@ -197,7 +199,7 @@ class DiskSee(App):
         mode = self.sort_mode
 
         def sort_key(entry: ScanEntry) -> tuple[int, str, str]:
-            primary = -entry.usage.allocated_bytes if mode == "size" else 0
+            primary = -self.size_bytes(entry.usage) if mode == "size" else 0
             name = entry.path.name
             return primary, name.casefold(), name
 
@@ -214,6 +216,14 @@ class DiskSee(App):
     def action_reverse_sort(self) -> None:
         selected = self.selected_path()
         self.sort_reversed = not self.sort_reversed
+        self.sort_entries(selected)
+
+    def size_bytes(self, usage: Usage) -> int:
+        return usage.apparent_bytes if self.apparent_size else usage.allocated_bytes
+
+    def action_toggle_size_mode(self) -> None:
+        selected = self.selected_path()
+        self.apparent_size = not self.apparent_size
         self.sort_entries(selected)
 
     @property
@@ -313,8 +323,12 @@ class DiskSee(App):
         total_bar = usage_bar(fraction, capacity_width, accent, muted)
         total_bar.append(f"  {fraction:.0%} used" if capacity else "  — used", style="bold")
         self.query_one("#capacity", Static).update(total_bar)
-        total = self.result.usage.allocated_bytes if self.result else 0
+        total = self.size_bytes(self.result.usage) if self.result else 0
         directory_size = format_size(total) if self.result else "—"
+        measurement = "Apparent:" if self.apparent_size else "Allocated:"
+        if len(measurement) + 1 + len(directory_size) > width - 4:
+            directory_size = directory_size.replace(" ", "").replace("iB", "")
+        directory_size = f"{measurement} {directory_size}"
         path_width = max(1, width - 3 - len(directory_size))
         self.query_one("#directory", Static).update(fit_path(str(self.path), path_width))
         self.query_one("#directory-size", Static).update(directory_size)
@@ -336,7 +350,7 @@ class DiskSee(App):
         ):
             table.add_column(label, width=column_width)
         for entry in self.entries:
-            size = entry.usage.allocated_bytes
+            size = self.size_bytes(entry.usage)
             fraction = size / total if total else 0
             name = Text()
             if entry.path in self.incomplete:
@@ -358,7 +372,7 @@ class DiskSee(App):
     def draw_shortcuts(self, width: int, accent: str) -> None:
         controls = (
             ("↑↓", "Browse"), ("↵", "Open"), ("⌫", "Parent"),
-            ("S/O", "Sort/Reverse"),
+            ("S/O", "Sort/Reverse"), ("A", "Size Mode"),
             ("R", "Refresh"), ("D", "Drives"), ("Q", "Quit"),
         )
         separator = "   "
@@ -366,9 +380,9 @@ class DiskSee(App):
         if cell_len(separator.join(f"{key} {label}" for key, label in controls)) > available:
             controls = (
                 ("↑↓", "Move"), ("↵", "Open"), ("⌫", "Up"),
-                ("S/O", "Sort/Reverse"), ("R", "Refresh"), ("D", "Drives"), ("Q", "Quit"),
+                ("S/O", "Sort/Reverse"), ("A", "Size Mode"), ("R", "Refresh"), ("D", "Drives"), ("Q", "Quit"),
             )
-            separator = "  "
+            separator = " "
         if cell_len(separator.join(f"{key} {label}" for key, label in controls)) > available:
             separator = " "
             controls = tuple((key, "Refresh" if key == "R" else "") for key, _ in controls)
