@@ -10,6 +10,32 @@ DiskSee is a read-only terminal disk usage analyzer for Linux inspired by ncdu. 
 
 DiskSee is designed for inspecting local disk usage. File and directory deletion, search, and network storage support are intentionally outside the project's scope.
 
+## Screenshots
+
+### Disk usage overview
+
+<img src="docs/screenshots/main.png" alt="DiskSee shows total, used, and available filesystem space above a demo directory sorted by allocated size, with a usage bar for each folder." width="900">
+
+*Find what takes up space at a glance. Each row shows its share of the current directory's total.*
+
+### Alternate Omarchy theme
+
+<img src="docs/screenshots/alternate-theme.png" alt="The same disk usage overview in a blue and violet Omarchy palette with a transparent terminal background." width="760">
+
+*DiskSee follows the active Omarchy palette and preserves terminal transparency.*
+
+### Drives picker
+
+<img src="docs/screenshots/drives.png" alt="The Drives dialog lists the root, boot, and home mount points with their filesystem types, capacities, and percentages used." width="760">
+
+*Press **D** to browse mounted local storage and select a drive to scan.*
+
+### Keyboard shortcuts
+
+<img src="docs/screenshots/help.png" alt="The Keyboard Shortcuts dialog groups commands under Navigation, Display, and General in a two-column layout." width="760">
+
+*Press **?** to open the full shortcut reference.*
+
 ## Install on Linux
 
 DiskSee installs per user on Omarchy and other Linux distributions. Use Python 3.11 or newer with `venv` and `ensurepip`. On Debian or Ubuntu, the `python3-venv` package provides virtual environment support. On Omarchy or Arch, use the distribution's `python` package. The installer needs PyPI access to resolve runtime dependencies, and it also resolves build dependencies when installing from a source checkout.
