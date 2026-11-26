@@ -10,6 +10,30 @@ DiskSee is a read-only terminal disk usage analyzer for Linux inspired by ncdu. 
 
 DiskSee is designed for inspecting local disk usage. File and directory deletion, search, and network storage support are intentionally outside the project's scope.
 
+## Install on Linux
+
+DiskSee installs per user on Omarchy and other Linux distributions. Use Python 3.11 or newer with `venv` and `ensurepip`. On Debian or Ubuntu, the `python3-venv` package provides virtual environment support. On Omarchy or Arch, use the distribution's `python` package. The installer needs PyPI access to resolve runtime dependencies, and it also resolves build dependencies when installing from a source checkout.
+
+Extract `disksee-0.1.0-linux.tar.gz` and run the installer from the extracted directory. The same command works from a complete source checkout.
+
+```sh
+./install.sh
+~/.local/bin/disksee
+```
+
+The installer creates a private virtual environment under `${XDG_DATA_HOME:-$HOME/.local/share}/disksee` and puts the command in `~/.local/bin`. Add that directory to your shell's `PATH` to use `disksee` by name. The desktop entry and icon go under `applications/` and `icons/hicolor/512x512/apps/` in the XDG data directory. The launcher opens DiskSee in a terminal and uses the installation's command path.
+
+Close running DiskSee sessions before reinstalling or upgrading. Run `./install.sh` again from the desired release. The installer checks the new environment before switching the command and launcher to it. If an existing command, launcher, icon, or app directory belongs to another installation, the installer stops and identifies the conflicting path.
+
+To uninstall, use the same `XDG_DATA_HOME` setting used at installation. Run either command below. The installed uninstall script is available even after deleting the extracted archive.
+
+```sh
+./uninstall.sh
+"${XDG_DATA_HOME:-$HOME/.local/share}/disksee/current/uninstall.sh"
+```
+
+Removal deletes the managed virtual environment, launcher, icon, and installed copies of the license and notices. Keep personal files outside the generated release directories. The installer requires no sudo and leaves system Python, Omarchy themes, and desktop settings alone.
+
 ## Development setup
 
 Use Linux and Python 3.11 or newer with `venv` and `ensurepip`.
@@ -22,17 +46,17 @@ python3 -m venv .venv
 .venv/bin/disksee /path/to/directory
 ```
 
-### Desktop launcher
+### Build release artifacts
 
-The optional Linux launcher uses the standalone DiskSee icon and opens the app in a terminal. It expects `disksee` on your desktop session's `PATH`. The project virtual environment provides the command at `.venv/bin/disksee`.
-
-To register the launcher for your user account, run these commands from the project directory once `disksee` is available on that `PATH`.
+From a source checkout, install the Python `build` frontend in the development virtual environment and run the release builder. Use a fresh output directory for each build.
 
 ```sh
-data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
-install -Dm644 disksee.desktop "$data_dir/applications/disksee.desktop"
-install -Dm644 assets/disksee-icon.png "$data_dir/icons/hicolor/512x512/apps/disksee.png"
+.venv/bin/python -m pip install build
+.venv/bin/python scripts/package_release.py --output dist
+(cd dist && sha256sum -c SHA256SUMS)
 ```
+
+The builder produces the Linux installation archive, Python wheel, Python source distribution, and `SHA256SUMS`. The archive timestamps use `SOURCE_DATE_EPOCH` when set, with a minimum and default of 1980-01-01 UTC. Consistent artifact bytes also depend on using the same build tooling. Building artifacts is a local operation.
 
 ## Using DiskSee
 
