@@ -27,9 +27,16 @@ DiskSee opens your home directory by default. Pass an optional directory path to
 | S | Toggle between allocated size (largest first) and case-insensitive name (A–Z) |
 | O | Reverse the current sort order |
 | R | Refresh the current directory and filesystem capacity |
+| D | Choose a mounted drive |
 | Q | Quit |
 
 Refresh keeps the current listing visible while rescanning and preserves the sort order and selected entry if it still exists in the new results. While a scan is active, DiskSee ignores additional refresh and navigation requests until the scan finishes or cancellation is processed.
+
+### Drives picker
+
+Press **D** to list mounted local storage, including internal partitions, USB drives, and SD cards. The picker shows each mount point, filesystem type, capacity, and percent used. It uses Linux mount and block-device metadata to exclude network filesystems such as SMB/CIFS, NFS, and SSHFS, along with virtual mounts such as GVFS. It hides redundant Btrfs system subvolumes while retaining separately mounted locations such as `/home` and `/boot`.
+
+Use **↑/↓** to move and **Enter** to scan the selected mount, or click a row. **Esc** closes the picker and keeps the current directory. Capacity checks run in the background. Choosing a drive during a scan requests cancellation before starting the new scan.
 
 Sorting uses the current scan results and preserves the selected entry. Switching sort modes restores that mode's default direction. The sort mode and direction carry across directory navigation, and the active Name or Size column shows a direction arrow.
 
@@ -43,6 +50,7 @@ DiskSee uses monochrome Nerd Font icons when Fontconfig detects a compatible ins
 - Cancellation is cooperative. It takes effect between filesystem operations, so a blocked filesystem call can delay it.
 - Scans read the live filesystem. Files can change or disappear during a scan, and inaccessible entries can leave totals incomplete.
 - The scanner skips entries on other devices by default. Same-device bind mounts can still be traversed.
+- The drive picker omits mounts whose local block backing cannot be verified. A stalled device can leave its capacity check pending.
 
 ## Tests
 

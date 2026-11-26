@@ -4,7 +4,7 @@ import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from threading import Event
+from threading import BoundedSemaphore, Event
 from time import monotonic
 from typing import Literal
 
@@ -18,7 +18,9 @@ from textual.message import Message
 from textual.widgets import DataTable, Static
 from textual.worker import get_current_worker
 
+from .formatting import display_name, fit_path, format_size
 from .scanner import ScanEntry, ScanProgress, ScanResult, Usage, scan
+from .storage_picker import StoragePicker
 from .theme import load_theme
 
 
@@ -40,22 +42,6 @@ class ScanFinished(Message):
     select: Path | None
 
 
-def format_size(size: int) -> str:
-    for exponent, unit in ((6, "EiB"), (5, "PiB"), (4, "TiB"), (3, "GiB"), (2, "MiB"), (1, "KiB")):
-        divisor = 1024 ** exponent
-        if size >= divisor:
-            return f"{size / divisor:.1f}".removesuffix(".0") + f" {unit}"
-    return f"{size} B"
-
-
-def display_name(value: str) -> str:
-    """Render unusual path characters without sending terminal controls."""
-    return "".join(
-        char if char.isprintable() else char.encode("unicode_escape").decode("ascii")
-        for char in value
-    )
-
-
 def usage_bar(fraction: float, width: int, accent: str, muted: str) -> Text:
     filled, remainder = divmod(round(fraction * width * 2), 2)
     bar = Text("━" * filled, style=accent)
@@ -65,21 +51,18 @@ def usage_bar(fraction: float, width: int, accent: str, muted: str) -> Text:
     return bar
 
 
-def entry_icons() -> tuple[str, str]:
-    """Choose Nerd Font folder and file glyphs when Fontconfig finds both."""
+def nerd_font_has(charset: str) -> bool:
     try:
         fonts = subprocess.run(
-            ["fc-list", ":charset=f07b f15b", "family"],
+            ["fc-list", f":charset={charset}", "family"],
             capture_output=True,
             text=True,
             timeout=1,
             check=True,
         )
     except (OSError, subprocess.SubprocessError):
-        return "▸", "▫"
-    if "nerd font" in fonts.stdout.casefold():
-        return "\uf07b", "\uf15b"
-    return "▸", "▫"
+        return False
+    return "nerd font" in fonts.stdout.casefold()
 
 
 class DiskSee(App):
@@ -94,6 +77,7 @@ class DiskSee(App):
         Binding("s", "toggle_sort", "Sort"),
         Binding("o", "reverse_sort", "Reverse"),
         Binding("r", "refresh_directory", "Refresh"),
+        Binding("d", "select_storage", "Drives"),
         Binding("q", "quit", "Quit"),
     ]
 
@@ -105,10 +89,15 @@ class DiskSee(App):
         self.incomplete: set[Path] = set()
         self.result: ScanResult | None = None
         self.scan_stop: Event | None = None
+        self.pending_mount: Path | None = None
+        self.capacity_slots = BoundedSemaphore(4)
         self.scan_progress = ScanProgress(0, 0, 0)
         self.sort_mode: SortMode = "size"
         self.sort_reversed = False
-        self.folder_icon, self.file_icon = entry_icons()
+        self.folder_icon, self.file_icon = (
+            ("\uf07b", "\uf15b") if nerd_font_has("f07b f15b") else ("▸", "▫")
+        )
+        self.drive_icon = "\uf0a0" if nerd_font_has("f0a0") else "▣"
         self.apply_palette()
 
     def compose(self) -> ComposeResult:
@@ -190,6 +179,10 @@ class DiskSee(App):
             return
         selected = self.selected_path() if self.result is not None else message.select
         self.scan_stop = None
+        if self.pending_mount is not None:
+            path, self.pending_mount = self.pending_mount, None
+            self.start_scan(path)
+            return
         self.result = message.result
         self.entries = message.entries
         self.incomplete = message.incomplete
@@ -236,6 +229,18 @@ class DiskSee(App):
     def action_refresh_directory(self) -> None:
         self.start_scan(self.path)
 
+    def action_select_storage(self) -> None:
+        self.push_screen(StoragePicker(self.capacity_slots, self.drive_icon), self.select_mount)
+
+    def select_mount(self, path: Path | None) -> None:
+        if path is None:
+            return
+        if self.scan_stop is None:
+            self.start_scan(path)
+        else:
+            self.pending_mount = path
+            self.action_cancel_scan()
+
     def draw_status(self, width: int) -> None:
         progress = self.scan_progress
         if self.scan_stop is not None:
@@ -276,6 +281,8 @@ class DiskSee(App):
     def refresh_palette(self) -> None:
         if self.apply_palette():
             self.draw_entries()
+            if isinstance(self.screen, StoragePicker):
+                self.screen.draw_help()
 
     def draw_entries(self, selected: int | None = None, *, width: int | None = None) -> None:
         table = self.query_one(DataTable)
@@ -283,7 +290,7 @@ class DiskSee(App):
         width = self.size.width if width is None else width
         compact = width < 50
         padded = width >= 48
-        self.screen.set_class(compact, "compact")
+        self.default_screen.set_class(compact, "compact")
         self.draw_status(width)
         accent = self._palette.accent
         muted = self._palette.variables["disksee-muted"]
@@ -309,14 +316,7 @@ class DiskSee(App):
         total = self.result.usage.allocated_bytes if self.result else 0
         directory_size = format_size(total) if self.result else "—"
         path_width = max(1, width - 3 - len(directory_size))
-        path = display_name(str(self.path))
-        if cell_len(path) > path_width:
-            end = len(path)
-            start = max(0, end - path_width + 1)
-            while cell_len(path[start:]) >= path_width:
-                start += 1
-            path = "…" + path[start:]
-        self.query_one("#directory", Static).update(path)
+        self.query_one("#directory", Static).update(fit_path(str(self.path), path_width))
         self.query_one("#directory-size", Static).update(directory_size)
 
         share_width = 5 if width < 28 else (6 if compact else 8)
@@ -359,14 +359,14 @@ class DiskSee(App):
         controls = (
             ("↑↓", "Browse"), ("↵", "Open"), ("⌫", "Parent"),
             ("S/O", "Sort/Reverse"),
-            ("R", "Refresh"), ("Q", "Quit"),
+            ("R", "Refresh"), ("D", "Drives"), ("Q", "Quit"),
         )
         separator = "   "
         available = width - 2
         if cell_len(separator.join(f"{key} {label}" for key, label in controls)) > available:
             controls = (
                 ("↑↓", "Move"), ("↵", "Open"), ("⌫", "Up"),
-                ("S/O", "Sort/Reverse"), ("R", "Refresh"), ("Q", "Quit"),
+                ("S/O", "Sort/Reverse"), ("R", "Refresh"), ("D", "Drives"), ("Q", "Quit"),
             )
             separator = "  "
         if cell_len(separator.join(f"{key} {label}" for key, label in controls)) > available:

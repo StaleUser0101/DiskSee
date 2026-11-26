@@ -103,7 +103,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     if progress.entries_seen:
                         sleep(0.11)
                         report(progress)
-                        release.wait(timeout=5)
+                        release.wait()
                     else:
                         report(progress)
 
