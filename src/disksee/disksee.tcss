@@ -76,3 +76,26 @@ Screen {
 .compact #storage, .compact #location {
     margin-top: 0;
 }
+
+StoragePicker, ShortcutHelp {
+    align: center middle;
+    background: transparent;
+    /* Leave the full width available for the screen underneath. */
+    padding: 0;
+}
+
+.disksee-dialog {
+    width: 100%;
+    max-width: 76;
+    max-height: 100%;
+    margin: 0 1;
+    padding: 0 1;
+    border: round $accent;
+    background: $surface;
+}
+
+.disksee-dialog-title {
+    height: auto;
+    color: $accent;
+    text-style: bold;
+}

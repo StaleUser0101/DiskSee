@@ -35,27 +35,8 @@ def _probe(
 class StoragePicker(ModalScreen[Path | None]):
     BINDINGS = [Binding("escape", "dismiss", "Close")]
     DEFAULT_CSS = """
-    StoragePicker {
-        align: center middle;
-        background: transparent;
-    }
-
-    #storage-dialog {
-        width: 76;
-        max-width: 100%;
-        max-height: 100%;
-        padding: 0 1;
-        border: round $accent;
-        background: $surface;
-    }
-
     #storage-title, #storage-help {
         height: 1;
-    }
-
-    #storage-title {
-        color: $accent;
-        text-style: bold;
     }
 
     #storage-mounts {
@@ -85,8 +66,8 @@ class StoragePicker(ModalScreen[Path | None]):
         self.notice = ""
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="storage-dialog"):
-            yield Static(f"{self.drive_icon} Drives", id="storage-title", markup=False)
+        with Vertical(id="storage-dialog", classes="disksee-dialog"):
+            yield Static(f"{self.drive_icon} Drives", id="storage-title", classes="disksee-dialog-title", markup=False)
             yield DataTable(id="storage-mounts", cursor_type="row", cell_padding=0)
             yield Static(id="storage-help", markup=False)
 

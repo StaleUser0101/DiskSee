@@ -9,8 +9,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from textual.widgets import DataTable, Static
+from textual.containers import VerticalScroll
 
 from disksee.app import DiskSee, format_size
+from disksee.shortcut_help import ShortcutHelp
 from disksee.scanner import scan
 from disksee.theme import FALLBACK, load_theme
 
@@ -41,6 +43,81 @@ async def wait_for_scan(app, pilot):
 
 
 class InterfaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_shortcut_help_layout_and_modal_key_isolation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "folder").mkdir()
+            with patch("disksee.app.scan", wraps=scan) as scan_mock:
+                app = DiskSee(path=root, theme_path=root / "colors.toml")
+                async with app.run_test(size=(100, 28)) as pilot:
+                    await wait_for_scan(app, pilot)
+                    footer = app.query_one("#shortcuts", Static).content.plain
+                    for label in ("Move", "Open", "Up", "Refresh", "Drives", "Help", "Quit"):
+                        self.assertIn(label, footer)
+                    for label in ("Sort", "Size Mode", "Hidden"):
+                        self.assertNotIn(label, footer)
+
+                    def rendered_header():
+                        update = app.screen._compositor.render_update(
+                            full=True, screen_stack=app._background_screens,
+                        )
+                        return "".join(strip.text for strip in update.strips[0])
+
+                    await pilot.pause()
+                    header = rendered_header()
+                    self.assertTrue(header.endswith("Scan complete "))
+                    await pilot.press("question_mark")
+                    help_screen = app.screen
+                    self.assertIsInstance(help_screen, ShortcutHelp)
+                    self.assertEqual(help_screen.query_one(".disksee-dialog-title", Static).content, "Keyboard Shortcuts")
+                    navigation = help_screen.query_one("#shortcut-navigation")
+                    display = help_screen.query_one("#shortcut-display")
+                    self.assertGreater(display.region.x, navigation.region.x)
+                    self.assertEqual(display.region.y, navigation.region.y)
+                    self.assertEqual(rendered_header(), header)
+                    scroll = help_screen.query_one(VerticalScroll)
+                    self.assertEqual(scroll.max_scroll_y, 0)
+                    help_footer = help_screen.query_one("#shortcut-help-footer", Static)
+                    self.assertEqual(help_footer.content.plain, "Esc / ? Close")
+                    self.assertEqual(help_footer.content.spans[0].style, f"bold {app.current_theme.accent}")
+                    for group, terms in (
+                        ("navigation", ("Enter", "Backspace", "PgDn", "Ctrl+End", "Refresh", "drive")),
+                        ("display", ("Sort", "apparent", "dotfiles")),
+                        ("general", ("Esc", "Ctrl+Q", "keyboard help")),
+                    ):
+                        text = help_screen.query_one(f"#shortcut-{group}-keys", Static).content.plain
+                        for term in terms:
+                            self.assertIn(term, text)
+
+                    await pilot.press("s", "o", "a", "h", "r", "d", "q", "ctrl+q", "enter", "backspace")
+                    self.assertIs(app.screen, help_screen)
+                    self.assertEqual(app.path, root)
+                    self.assertEqual((app.sort_mode, app.sort_direction), ("size", "↓"))
+                    self.assertTrue(app.show_hidden)
+                    self.assertFalse(app.apparent_size)
+                    self.assertEqual(scan_mock.call_count, 1)
+
+                    await pilot.resize_terminal(60, 36)
+                    await pilot.pause()
+                    self.assertEqual(scroll.max_scroll_y, 0)
+                    self.assertGreater(display.region.y, navigation.region.y)
+                    await pilot.resize_terminal(32, 10)
+                    await pilot.pause()
+                    self.assertEqual(display.region.x, navigation.region.x)
+                    self.assertGreater(display.region.y, navigation.region.y)
+                    self.assertGreater(scroll.max_scroll_y, 0)
+                    self.assertEqual(help_footer.content.plain, "Esc / ? Close")
+                    await pilot.press("end")
+                    await pilot.pause(0.3)
+                    self.assertGreater(scroll.scroll_y, 0)
+                    self.assertLessEqual(help_screen.query_one("#shortcut-dialog").region.bottom, 10)
+                    await pilot.press("escape")
+                    self.assertIs(app.screen, app.default_screen)
+                    await pilot.press("question_mark", "question_mark")
+                    self.assertIs(app.screen, app.default_screen)
+                    await pilot.press("h")
+                    self.assertFalse(app.show_hidden)
+
     async def test_hidden_toggle_filters_rows_without_changing_usage(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -60,7 +137,6 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     status = app.query_one("#scan-status", Static)
                     size = app.query_one("#directory-size", Static)
                     self.assertEqual({entry.path for entry in app.visible_entries}, {visible, hidden_dir, hidden_file})
-                    self.assertIn("H Hidden", app.query_one("#shortcuts", Static).content.plain)
                     visible_row = next(i for i, entry in enumerate(app.visible_entries) if entry.path == visible)
                     table.move_cursor(row=visible_row)
                     original_total = size.content
@@ -125,7 +201,6 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     dashboard = ("total", "used", "available", "capacity")
                     actual = [app.query_one(f"#{key}", Static).content for key in dashboard]
                     self.assertEqual([entry.path for entry in app.entries], [dense, folder])
-                    self.assertIn("A Size Mode", app.query_one("#shortcuts", Static).content.plain)
                     table.move_cursor(row=1)
                     old_bar = table.get_row_at(1)[2].plain
                     await pilot.press("a")
@@ -312,13 +387,11 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     await pilot.press("s")
                     self.assertEqual(names(), ["aardvark", "Beta", "Zulu"])
                     self.assertIn("Name ↑", headings())
-                    self.assertIn("S/O Sort/Reverse", app.query_one("#shortcuts", Static).content.plain)
                     await pilot.press("o")
                     self.assertEqual(selected(), "Zulu")
                     await pilot.resize_terminal(22, 10)
                     await pilot.pause()
                     self.assertTrue(headings()[0].endswith("↓"))
-                    self.assertIn("S/O", app.query_one("#shortcuts", Static).content.plain)
                     self.assertEqual(len(table.columns), 4)
                     self.assertEqual(scan_mock.call_count, 1)
 

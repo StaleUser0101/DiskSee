@@ -20,6 +20,7 @@ from textual.worker import get_current_worker
 
 from .formatting import display_name, fit_path, format_size
 from .scanner import ScanEntry, ScanProgress, ScanResult, Usage, scan
+from .shortcut_help import ShortcutHelp
 from .storage_picker import StoragePicker
 from .theme import load_theme
 
@@ -80,6 +81,7 @@ class DiskSee(App):
         Binding("h", "toggle_hidden", "Hidden"),
         Binding("r", "refresh_directory", "Refresh"),
         Binding("d", "select_storage", "Drives"),
+        Binding("question_mark", "show_shortcuts", "Help"),
         Binding("q", "quit", "Quit"),
     ]
 
@@ -248,6 +250,14 @@ class DiskSee(App):
     def action_select_storage(self) -> None:
         self.push_screen(StoragePicker(self.capacity_slots, self.drive_icon), self.select_mount)
 
+    def action_show_shortcuts(self) -> None:
+        self.push_screen(ShortcutHelp())
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "quit" and isinstance(self.screen, ShortcutHelp):
+            return False
+        return super().check_action(action, parameters)
+
     def select_mount(self, path: Path | None) -> None:
         if path is None:
             return
@@ -310,6 +320,8 @@ class DiskSee(App):
             self.draw_entries()
             if isinstance(self.screen, StoragePicker):
                 self.screen.draw_help()
+            elif isinstance(self.screen, ShortcutHelp):
+                self.screen.refresh_content()
 
     def draw_entries(self, selected: Path | None = None, *, width: int | None = None) -> None:
         table = self.query_one(DataTable)
@@ -392,23 +404,16 @@ class DiskSee(App):
 
     def draw_shortcuts(self, width: int, accent: str) -> None:
         controls = (
-            ("↑↓", "Browse"), ("↵", "Open"), ("⌫", "Parent"),
-            ("S/O", "Sort/Reverse"), ("A", "Size Mode"), ("H", "Hidden"),
-            ("R", "Refresh"), ("D", "Drives"), ("Q", "Quit"),
+            ("↑↓", "Move"), ("↵", "Open"), ("⌫", "Up"),
+            ("R", "Refresh"), ("D", "Drives"), ("?", "Help"), ("Q", "Quit"),
         )
         separator = "   "
         available = width - 2
         if cell_len(separator.join(f"{key} {label}" for key, label in controls)) > available:
-            controls = (
-                ("↑↓", "Move"), ("↵", ""), ("⌫", "Up"),
-                *controls[3:],
-            )
             separator = " "
         if cell_len(separator.join(f"{key} {label}".rstrip() for key, label in controls)) > available:
             separator = " "
-            controls = tuple((key, "Refresh" if key == "R" else "") for key, _ in controls)
-            if cell_len(" ".join(key for key, _ in controls) + " Refresh") > available:
-                controls = tuple((key, "") for key, _ in controls)
+            controls = tuple((key, "") for key, _ in controls)
         shortcuts = Text()
         for key, label in controls:
             if shortcuts:

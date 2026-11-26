@@ -2,6 +2,8 @@
 
 DiskSee is a read-only terminal disk usage analyzer for Linux inspired by ncdu. Version 0.1.0 scans directories in the background and displays allocated disk space.
 
+DiskSee is designed for inspecting local disk usage. File and directory deletion, search, and network storage support are intentionally outside the project's scope.
+
 ## Development setup
 
 Use Linux and Python 3.11 or newer with `venv` and `ensurepip`.
@@ -21,6 +23,10 @@ DiskSee opens your home directory by default. Pass an optional directory path to
 | Key | Action |
 | --- | --- |
 | ↑ / ↓ | Move the selection |
+| ← / → | Scroll the table sideways when it overflows |
+| Page Up / Page Down | Move one page up or down |
+| Home / End | Scroll to the left or right edge |
+| Ctrl+Home / Ctrl+End | Jump to the top or bottom |
 | Enter | Open the selected directory |
 | Backspace | Scan the parent directory |
 | Esc | Cancel the current scan and show partial results |
@@ -30,7 +36,11 @@ DiskSee opens your home directory by default. Pass an optional directory path to
 | H | Show or hide files and directories whose names start with a period |
 | R | Refresh the current directory and filesystem capacity |
 | D | Choose a mounted drive |
-| Q | Quit |
+| ? | Open or close the Keyboard Shortcuts modal |
+| Q / Ctrl+Q | Quit |
+| Ctrl+C | Show the quit shortcut |
+
+The main footer shows everyday navigation and actions. Press **?** for the full reference, grouped into Navigation, Display, and General. On small terminals, use the arrow keys, Page Up and Page Down, or the mouse wheel to scroll the reference. Press **Esc** or **?** to close it.
 
 Refresh keeps the current listing visible while rescanning and preserves the sort order and selected entry if it still exists in the new results. While a scan is active, DiskSee ignores additional refresh and navigation requests until the scan finishes or cancellation is processed.
 
