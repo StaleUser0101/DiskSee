@@ -1,5 +1,11 @@
 # DiskSee
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/disksee-logo-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="assets/disksee-logo-light.png">
+  <img src="assets/disksee-logo-light.png" alt="DiskSee — See where your space goes." width="720">
+</picture>
+
 DiskSee is a read-only terminal disk usage analyzer for Linux inspired by ncdu. Version 0.1.0 scans directories in the background and displays allocated disk space.
 
 DiskSee is designed for inspecting local disk usage. File and directory deletion, search, and network storage support are intentionally outside the project's scope.
@@ -14,6 +20,18 @@ python3 -m venv .venv
 .venv/bin/disksee --version
 .venv/bin/disksee
 .venv/bin/disksee /path/to/directory
+```
+
+### Desktop launcher
+
+The optional Linux launcher uses the standalone DiskSee icon and opens the app in a terminal. It expects `disksee` on your desktop session's `PATH`. The project virtual environment provides the command at `.venv/bin/disksee`.
+
+To register the launcher for your user account, run these commands from the project directory once `disksee` is available on that `PATH`.
+
+```sh
+data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+install -Dm644 disksee.desktop "$data_dir/applications/disksee.desktop"
+install -Dm644 assets/disksee-icon.png "$data_dir/icons/hicolor/512x512/apps/disksee.png"
 ```
 
 ## Using DiskSee

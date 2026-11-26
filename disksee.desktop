@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=DiskSee
+GenericName=Disk Usage Analyzer
+Comment=Explore local disk usage
+Exec=disksee
+TryExec=disksee
+Icon=disksee
+Terminal=true
+Categories=System;Filesystem;
