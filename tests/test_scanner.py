@@ -43,10 +43,14 @@ class ScannerTests(unittest.TestCase):
             map(usage_of, (self.root, hidden, sparse, regular, empty, fifo)), Usage(),
         ))
         self.assertEqual(result.progress, ScanProgress(5, 0, 0))
+        self.assertEqual(result.item_count, 5)
         self.assertFalse(result.cancelled)
         by_path = {entry.path: entry for entry in entries}
         self.assertTrue(by_path[hidden].is_directory)
         self.assertEqual(by_path[hidden].usage, usage_of(hidden) + usage_of(sparse))
+        self.assertEqual(by_path[hidden].item_count, 1)
+        self.assertEqual(by_path[empty].item_count, 0)
+        self.assertEqual(by_path[sparse].item_count, 0)
         self.assertEqual(by_path[empty].usage, usage_of(empty))
         self.assertEqual(by_path[sparse].usage.apparent_bytes, 8 * 1024 * 1024 + 1)
         self.assertEqual(by_path[sparse].usage.allocated_bytes, sparse.stat().st_blocks * 512)
@@ -81,6 +85,8 @@ class ScannerTests(unittest.TestCase):
 
         expected = usage_of(self.root) + usage_of(first_dir) + usage_of(second_dir) + usage_of(original)
         self.assertEqual(result.usage, expected)
+        self.assertEqual(result.item_count, 4)
+        self.assertEqual([entry.item_count for entry in entries if entry.is_directory], [1, 1])
         self.assertCountEqual(
             [entry.usage for entry in entries if not entry.is_directory],
             [Usage(), usage_of(original)],
@@ -135,8 +141,10 @@ class ScannerTests(unittest.TestCase):
 
         self.assertEqual(limited.usage, usage_of(self.root))
         self.assertEqual(limited.progress.skipped_filesystems, 1)
+        self.assertEqual(limited.item_count, 0)
         self.assertEqual(full.usage, usage_of(self.root) + usage_of(foreign))
         self.assertEqual(full.progress.skipped_filesystems, 0)
+        self.assertEqual(full.item_count, 1)
 
     def test_permission_error_and_disappearing_file_do_not_stop_scan(self):
         blocked = self.root / "blocked"
@@ -219,6 +227,7 @@ class ScannerTests(unittest.TestCase):
         )
 
         self.assertTrue(result.cancelled)
+        self.assertEqual(result.item_count, 2)
         self.assertEqual([entry.path for entry in entries], [payload])
         self.assertEqual(result.usage, usage_of(self.root) + usage_of(child) + usage_of(payload))
         self.assertEqual([progress.entries_seen for progress in snapshots], [0, 1, 2, 2])

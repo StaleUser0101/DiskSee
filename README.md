@@ -16,7 +16,7 @@ python3 -m venv .venv
 
 ## Using DiskSee
 
-DiskSee opens your home directory by default. Pass an optional directory path to start elsewhere. The dashboard shows the selected filesystem's total, used, and available space. The path row shows the current directory's allocated size, including directory metadata. Entries are sorted by allocated size, largest first, and percentages are relative to that directory total. The scanner also calculates apparent sizes internally.
+DiskSee opens your home directory by default. Pass an optional directory path to start elsewhere. The dashboard shows the selected filesystem's total, used, and available space. The path row shows the current directory's allocated size, including directory metadata. Entries are sorted by allocated size, largest first, by default. Percentages are relative to the directory total. The scanner also calculates apparent sizes internally.
 
 | Key | Action |
 | --- | --- |
@@ -24,7 +24,15 @@ DiskSee opens your home directory by default. Pass an optional directory path to
 | Enter | Open the selected directory |
 | Backspace | Scan the parent directory |
 | Esc | Cancel the current scan and show partial results |
+| S | Sort by allocated size, largest first |
+| N | Sort by name, A–Z without regard to case |
+| C | Sort by recursive item count, most items first |
+| O | Reverse the current sort order |
 | Q | Quit |
+
+Sorting uses the current scan results and keeps the selected entry selected. The sort mode and direction carry across directory navigation. The active Name or Size column shows a direction arrow. Count sorting shows `Count ↑` or `Count ↓` in the header, abbreviated to `C↑` or `C↓` in narrow terminals.
+
+Item count measures scanned descendants, including directory and symlink entries. Each hard-linked name counts as an item even though its allocated size is charged only once per scan. Incomplete scans can undercount descendants.
 
 Background scans include hidden entries, count hard links once per scan, and account for symlink entries without following their targets. The header reports progress and identifies empty directories, incomplete scans, and cancelled scans. A `!` beside an entry indicates a filesystem error in the entry or one of its descendants.
 

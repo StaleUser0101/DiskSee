@@ -45,6 +45,7 @@ class ScanEntry:
     path: Path
     is_directory: bool
     usage: Usage
+    item_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +62,7 @@ class ScanResult:
     capacity: Capacity | None
     progress: ScanProgress
     cancelled: bool
+    item_count: int = 0
 
 
 @dataclass(slots=True)
@@ -70,6 +72,7 @@ class _Directory:
     identity: tuple[int, int]
     entries: Generator[os.DirEntry[str], None, None]
     usage: Usage
+    item_count: int = 0
 
     def close(self) -> None:
         try:
@@ -131,6 +134,8 @@ def scan(
     Sizes include directory metadata and symlink inodes, using st_size and
     st_blocks independently. Hard links are charged to the first name seen.
     Mounts on a different device are skipped by default.
+    Item counts include accounted descendants, excluding the directory itself.
+    Each hard-linked name counts as an item even when its size is charged elsewhere.
 
     Callbacks run synchronously. Entry callbacks stream files and postorder
     directory totals, excluding the root. Unreadable directories with known
@@ -147,6 +152,7 @@ def scan(
     ancestors: set[tuple[int, int]] = set()
     hard_links: set[tuple[int, int]] = set()
     entries_seen = errors = skipped_filesystems = 0
+    item_count = 0
     capacity = None
     usage = Usage()
 
@@ -159,10 +165,13 @@ def scan(
         if on_error is not None:
             on_error(failed_path, error)
 
-    def finish_entry(entry_path: Path, is_directory: bool, entry_usage: Usage) -> None:
+    def finish_entry(
+        entry_path: Path, is_directory: bool, entry_usage: Usage, descendants: int = 0,
+    ) -> None:
         stack[-1].usage += entry_usage
+        stack[-1].item_count += descendants + 1
         if on_entry is not None:
-            on_entry(ScanEntry(entry_path, is_directory, entry_usage))
+            on_entry(ScanEntry(entry_path, is_directory, entry_usage, descendants))
 
     if on_progress is not None:
         on_progress(progress())
@@ -189,6 +198,8 @@ def scan(
                 # Open frames hold disjoint subtotals until they are closed.
                 for directory in stack:
                     usage += directory.usage
+                    item_count += directory.item_count
+                item_count += len(stack) - 1
                 break
 
             directory = stack[-1]
@@ -203,9 +214,10 @@ def scan(
                 ancestors.remove(directory.identity)
                 directory.close()
                 if stack:
-                    finish_entry(directory.path, True, directory.usage)
+                    finish_entry(directory.path, True, directory.usage, directory.item_count)
                 else:
                     usage = directory.usage
+                    item_count = directory.item_count
                 continue
 
             entries_seen += 1
@@ -248,4 +260,4 @@ def scan(
     final_progress = progress()
     if on_progress is not None:
         on_progress(final_progress)
-    return ScanResult(root, usage, capacity, final_progress, cancelled)
+    return ScanResult(root, usage, capacity, final_progress, cancelled, item_count)

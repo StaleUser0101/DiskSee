@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
 from time import monotonic
+from typing import Literal
 
 from rich.cells import cell_len
 from rich.text import Text
@@ -19,6 +20,9 @@ from textual.worker import get_current_worker
 
 from .scanner import ScanEntry, ScanProgress, ScanResult, Usage, scan
 from .theme import load_theme
+
+
+SortMode = Literal["size", "name", "count"]
 
 
 @dataclass
@@ -87,6 +91,10 @@ class DiskSee(App):
     BINDINGS = [
         Binding("backspace", "parent_directory", "Parent"),
         Binding("escape", "cancel_scan", "Cancel scan"),
+        Binding("s", "sort_size", "Size"),
+        Binding("n", "sort_name", "Name"),
+        Binding("c", "sort_count", "Count"),
+        Binding("o", "reverse_sort", "Reverse"),
         Binding("q", "quit", "Quit"),
     ]
 
@@ -99,6 +107,8 @@ class DiskSee(App):
         self.result: ScanResult | None = None
         self.scan_stop: Event | None = None
         self.scan_progress = ScanProgress(0, 0, 0)
+        self.sort_mode: SortMode = "size"
+        self.sort_reversed = False
         self.folder_icon, self.file_icon = entry_icons()
         self.apply_palette()
 
@@ -164,9 +174,7 @@ class DiskSee(App):
             progress_interval=1,
         )
         if not worker.is_cancelled:
-            ordered = sorted(entries.values(), key=lambda entry: (-entry.usage.allocated_bytes, entry.path.name))
-            if not worker.is_cancelled:
-                self.post_message(ScanFinished(stop, result, ordered, incomplete, select))
+            self.post_message(ScanFinished(stop, result, list(entries.values()), incomplete, select))
 
     @on(ScanAdvanced)
     def update_progress(self, message: ScanAdvanced) -> None:
@@ -183,8 +191,52 @@ class DiskSee(App):
         self.entries = message.entries
         self.incomplete = message.incomplete
         self.scan_progress = message.result.progress
-        selected = next((i for i, entry in enumerate(self.entries) if entry.path == message.select), 0)
+        self.sort_entries(message.select)
+
+    def sort_entries(self, select: Path | None) -> None:
+        mode = self.sort_mode
+
+        def sort_key(entry: ScanEntry) -> tuple[int, str, str]:
+            primary = 0
+            if mode == "size":
+                primary = -entry.usage.allocated_bytes
+            elif mode == "count":
+                primary = -entry.item_count
+            name = entry.path.name
+            return primary, name.casefold(), name
+
+        self.entries.sort(key=sort_key, reverse=self.sort_reversed)
+        selected = next((i for i, entry in enumerate(self.entries) if entry.path == select), 0)
         self.draw_entries(selected=selected)
+
+    def change_sort(self, mode: SortMode | None = None) -> None:
+        if mode == self.sort_mode:
+            return
+        cursor = self.query_one(DataTable).cursor_row
+        selected = self.entries[cursor].path if 0 <= cursor < len(self.entries) else None
+        if mode is None:
+            self.sort_reversed = not self.sort_reversed
+        else:
+            self.sort_mode = mode
+            self.sort_reversed = False
+        self.sort_entries(selected)
+
+    def action_sort_size(self) -> None:
+        self.change_sort("size")
+
+    def action_sort_name(self) -> None:
+        self.change_sort("name")
+
+    def action_sort_count(self) -> None:
+        self.change_sort("count")
+
+    def action_reverse_sort(self) -> None:
+        self.change_sort()
+
+    @property
+    def sort_direction(self) -> str:
+        ascending = (self.sort_mode == "name") != self.sort_reversed
+        return "↑" if ascending else "↓"
 
     def action_cancel_scan(self) -> None:
         if self.scan_stop is not None:
@@ -208,9 +260,15 @@ class DiskSee(App):
         else:
             full, short = "Scan complete", "Complete"
         status = self.query_one("#scan-status", Static)
-        status.tooltip = full
         space = max(1, width - 11)
-        status.update(full if len(full) <= space else short[:space])
+        sort_label = ""
+        if self.sort_mode == "count":
+            sort_label = f" · Count {self.sort_direction}"
+            if len(short) + len(sort_label) > space:
+                sort_label = f" C{self.sort_direction}"
+        status.tooltip = full + (f" · Count {self.sort_direction}" if sort_label else "")
+        space = max(0, space - len(sort_label))
+        status.update((full if len(full) <= space else short[:space]) + sort_label)
 
     def on_resize(self, event: events.Resize) -> None:
         if self.query(DataTable):
@@ -242,20 +300,7 @@ class DiskSee(App):
         self.draw_status(width)
         accent = self._palette.accent
         muted = self._palette.variables["disksee-muted"]
-        compact_shortcuts = width < 40
-        shortcuts = Text()
-        for key, description in (
-            ("↑↓", "Move" if compact_shortcuts else "Browse"),
-            ("↵", "Open"),
-            ("⌫", "Up" if compact_shortcuts else "Parent"),
-            ("Q", "Quit"),
-        ):
-            if shortcuts:
-                shortcuts.append("  " if compact_shortcuts else "   ")
-            shortcuts.append(key, style=f"bold {accent}")
-            if width >= 30:
-                shortcuts.append(f" {description}")
-        self.query_one("#shortcuts", Static).update(shortcuts)
+        self.draw_shortcuts(width, accent)
         capacity = self.result.capacity if self.result else None
         for widget_id, label, amount in (
             ("total", "Total", capacity.total_bytes if capacity else None),
@@ -293,11 +338,16 @@ class DiskSee(App):
         name_width = max(4, width - size_width - bar_width - share_width - (11 if padded else 3))
         table.clear(columns=True)
         table.cell_padding = int(padded)
+        name_label, size_label = "Name", "Size"
+        if self.sort_mode == "name":
+            name_label = f"Name {self.sort_direction}" if name_width >= 6 else f"Nm{self.sort_direction}"
+        elif self.sort_mode == "size":
+            size_label = f"Size {self.sort_direction}"
         for label, column_width in (
-            ("Name", name_width), ("Size", size_width),
+            (name_label, name_width), (size_label.rjust(size_width), size_width),
             ("Usage" if bar_width >= 5 else "Use", bar_width), ("%", share_width),
         ):
-            table.add_column(label.rjust(column_width) if label == "Size" else label, width=column_width)
+            table.add_column(label, width=column_width)
         for entry in self.entries:
             size = entry.usage.allocated_bytes
             fraction = size / total if total else 0
@@ -317,6 +367,31 @@ class DiskSee(App):
                 f"{fraction:5.1%}",
             )
         table.move_cursor(row=min(selected, max(0, table.row_count - 1)))
+
+    def draw_shortcuts(self, width: int, accent: str) -> None:
+        controls = (
+            ("↑↓", "Browse"), ("↵", "Open"), ("⌫", "Parent"),
+            ("S", "Size"), ("N", "Name"), ("C", "Count"), ("O", "Reverse"), ("Q", "Quit"),
+        )
+        separator = "   "
+        available = width - 2
+        if cell_len(separator.join(f"{key} {label}" for key, label in controls)) > available:
+            controls = (
+                ("↑↓", "Move"), ("↵", "Open"), ("⌫", "Up"),
+                ("S/N/C", "Sort"), ("O", "Reverse"), ("Q", "Quit"),
+            )
+            separator = "  "
+        if cell_len(separator.join(f"{key} {label}" for key, label in controls)) > available:
+            controls = tuple((key, "") for key, _ in controls)
+            separator = " "
+        shortcuts = Text()
+        for key, label in controls:
+            if shortcuts:
+                shortcuts.append(separator)
+            shortcuts.append(key, style=f"bold {accent}")
+            if label:
+                shortcuts.append(f" {label}")
+        self.query_one("#shortcuts", Static).update(shortcuts)
 
     @on(DataTable.RowSelected)
     def row_selected(self, event: DataTable.RowSelected) -> None:
