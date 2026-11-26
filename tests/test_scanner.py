@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from disksee.mounts import StoragePolicyError
 from disksee.scanner import Capacity, ScanProgress, Usage, scan
 
 
@@ -16,6 +17,34 @@ def usage_of(path):
 
 
 class ScannerTests(unittest.TestCase):
+    def test_remote_root_and_nested_mount_are_rejected_before_io(self):
+        blocked = self.root / "blocked"
+        errors = []
+        with (
+            patch("disksee.scanner.excluded_storage_mounts", return_value={blocked}),
+            patch("disksee.scanner._open_root") as open_root,
+        ):
+            result = scan(blocked / "subdir", on_error=lambda _path, error: errors.append(error))
+        open_root.assert_not_called()
+        self.assertIsInstance(errors[0], StoragePolicyError)
+        self.assertEqual(result.progress, ScanProgress(0, 1, 0))
+
+        class RemoteEntry:
+            name = blocked.name
+
+            def stat(self, **_kwargs):
+                raise AssertionError("Remote mount must be skipped before stat")
+
+        def entries(_fd):
+            yield RemoteEntry()
+
+        with (
+            patch("disksee.scanner.excluded_storage_mounts", return_value={blocked}),
+            patch("disksee.scanner._entries", side_effect=entries),
+        ):
+            result = scan(self.root, one_filesystem=False)
+        self.assertEqual(result.progress, ScanProgress(1, 0, 1))
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -205,6 +234,7 @@ class ScannerTests(unittest.TestCase):
 
     def test_iterator_and_capacity_errors_are_reported_independently(self):
         with (
+            patch("disksee.scanner.excluded_storage_mounts", return_value=set()),
             patch("disksee.scanner.os.scandir", side_effect=OSError(errno.EIO, "read failed")),
             patch("disksee.scanner.os.fstatvfs", side_effect=OSError(errno.ENOSYS, "unavailable")),
         ):

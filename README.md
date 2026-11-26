@@ -44,28 +44,32 @@ The main footer shows everyday navigation and actions. Press **?** for the full 
 
 Refresh keeps the current listing visible while rescanning and preserves the sort order and selected entry if it still exists in the new results. While a scan is active, DiskSee ignores additional refresh and navigation requests until the scan finishes or cancellation is processed.
 
-Allocated size measures the disk blocks charged to an entry. Apparent size measures its logical length, so sparse files can appear much larger in this mode. Switching measurements uses the current scan results and updates sizes, bars, percentages, and size ordering. The measurement and selection are preserved across navigation and refresh where applicable. The filesystem dashboard continues to show actual usage in both modes.
+Allocated size uses the filesystem's reported block count. Apparent size uses logical length, so sparse files can appear much larger in this mode. Switching measurements uses the current scan results and updates sizes, bars, percentages, and size ordering. The measurement and selection are preserved across navigation and refresh where applicable. Entry percentages divide the entry size by the current directory total in the selected mode, including hidden contents. The filesystem dashboard stays on actual capacity in both modes.
 
 Hidden entries are shown by default. H filters the current listing without rescanning, and the setting carries across navigation and refresh. Directory totals and usage percentages still include hidden contents. The header shows `Hidden entries not shown` (or `H−` in narrow terminals) while the filter is active.
 
 ### Drives picker
 
-Press **D** to list mounted local storage, including internal partitions, USB drives, and SD cards. The picker shows each mount point, filesystem type, capacity, and percent used. It uses Linux mount and block-device metadata to exclude network filesystems such as SMB/CIFS, NFS, and SSHFS, along with virtual mounts such as GVFS. It hides redundant Btrfs system subvolumes while retaining separately mounted locations such as `/home` and `/boot`.
+Press **D** to list mounted local storage, including internal partitions, USB drives, and SD cards. The picker shows each mount point, filesystem type, capacity, and percent used. DiskSee checks Linux mount and block-device metadata for command-line paths and in-app scans as well as the picker. It rejects paths on network filesystems such as SMB/CIFS, NFS, and SSHFS, or mounts whose backing cannot be verified. It skips those mounts during recursive scans. The picker also omits virtual mounts such as GVFS and redundant Btrfs system subvolumes, while retaining separately mounted locations such as `/home` and `/boot`.
 
 Use **↑/↓** to move and **Enter** to scan the selected mount, or click a row. **Esc** closes the picker and keeps the current directory. Capacity checks run in the background. Choosing a drive during a scan requests cancellation before starting the new scan.
 
 Sorting uses the current scan results and preserves the selected entry. Switching sort modes restores that mode's default direction. The sort mode and direction carry across directory navigation, and the active Name or Size column shows a direction arrow.
 
-Background scans include hidden entries, count hard links once per scan, and account for symlink entries without following their targets. The header reports progress and identifies empty directories, incomplete scans, and cancelled scans. A `!` beside an entry indicates a filesystem error in the entry or one of its descendants.
+Background scans include hidden entries and account for symlink entries without following their targets. Each hard-linked inode contributes size once per scan, to the first name encountered. The header reports progress and identifies empty directories, incomplete scans, and cancelled scans. A `!` beside an entry indicates a filesystem error in the entry or one of its descendants.
 
 DiskSee uses monochrome Nerd Font icons when Fontconfig detects a compatible installed Nerd Font and simple Unicode markers otherwise. The interface follows the terminal's background, including transparency if enabled in the terminal.
 
 ## Known limitations
 
 - Navigation starts a fresh scan. The listing appears when the scan finishes or cancellation is processed.
-- Cancellation is cooperative. It takes effect between filesystem operations, so a blocked filesystem call can delay it.
+- Large directories still keep one table row per visible entry. Rebuilding a large listing can briefly pause the interface. At very narrow widths, DiskSee shortens labels and may omit the per-entry usage bar.
+- Cancellation is cooperative and takes effect between filesystem operations. A blocked filesystem call can delay both cancellation and process exit after Quit.
 - Scans read the live filesystem. Files can change or disappear during a scan, and inaccessible entries can leave totals incomplete.
-- The scanner skips entries on other devices by default. Same-device bind mounts can still be traversed.
+- Scans stay on the starting device by default. Separately mounted Btrfs subvolumes can have different device IDs and be skipped, while same-device local bind mounts can be traversed. Local-storage checks use a mount-table snapshot. They cannot guarantee detection of changes during a scan or reveal every backing layer of an overlay filesystem.
+- On Btrfs, reported blocks can include the same shared extent under multiple reflinked files and can differ from the space physically used after compression. Directory totals do not estimate exclusive or reclaimable space.
+- Dashboard and Drives usage percentages round `used / total`. GNU `df` instead rounds up based on `used / (used + available)`, so percentages can differ even when capacity figures agree.
+- Scans do not write file data or change file metadata directly. Linux can update directory access times during read-only traversal, depending on mount settings.
 - The drive picker omits mounts whose local block backing cannot be verified. A stalled device can leave its capacity check pending.
 
 ## Tests

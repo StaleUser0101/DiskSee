@@ -7,6 +7,8 @@ from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from pathlib import Path
 
+from .mounts import check_local_path, excluded_storage_mounts
+
 
 @dataclass(frozen=True, slots=True)
 class Usage:
@@ -176,10 +178,17 @@ def scan(
     if on_progress is not None:
         on_progress(progress())
     cancelled = should_cancel is not None and should_cancel()
+    excluded: set[Path] = set()
 
     try:
         if not cancelled:
             try:
+                mounts = excluded_storage_mounts()
+                absolute_root = check_local_path(root, mounts)
+                excluded = {
+                    root / mount.relative_to(absolute_root)
+                    for mount in mounts if mount.is_relative_to(absolute_root)
+                }
                 directory = _directory(root, _open_root(root))
             except OSError as error:
                 report_error(root, error)
@@ -222,6 +231,11 @@ def scan(
 
             entries_seen += 1
             entry_path = directory.path / entry.name
+            if excluded and entry_path in excluded:
+                skipped_filesystems += 1
+                if on_progress is not None and entries_seen % progress_interval == 0:
+                    on_progress(progress())
+                continue
             try:
                 info = entry.stat(follow_symlinks=False)
             except OSError as error:

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from disksee.mounts import Mount, discover_mounts
+from disksee.mounts import Mount, StoragePolicyError, check_local_path, discover_mounts, excluded_storage_mounts
 
 
 class MountDiscoveryTests(unittest.TestCase):
@@ -33,6 +33,7 @@ class MountDiscoveryTests(unittest.TestCase):
 24 1 8:2 / /mnt/remote-fuse rw - fuse.rclone remote: rw
 25 1 0:42 /@home/project /home/project rw - btrfs /dev/mapper/disksee-fixture rw
 26 1 8:2 / /mnt/fuse-fat rw - fuseblk /dev/usb-fixture rw
+27 5 8:4 / /mnt/share/local-bind rw - ext4 /dev/boot-fixture rw
 malformed line
 """
         with tempfile.TemporaryDirectory() as directory:
@@ -68,3 +69,12 @@ malformed line
                 Mount(Path(r"/mnt/SD\card"), "vfat"),
                 Mount(Path("/mnt/fuse-fat"), "fuseblk"),
             ])
+
+            excluded = excluded_storage_mounts(table, sysfs)
+            for path in ("/mnt/share/subdirectory", "/mnt/cifs", "/mnt/ssh", "/mnt/remote-block",
+                         "/mnt/share/local-bind", "/mnt/share/../fuse-fat"):
+                with self.subTest(path=path), self.assertRaisesRegex(StoragePolicyError, "Network"):
+                    check_local_path(Path(path), excluded)
+            for path in ("/home", "/boot", "/mnt/fuse-fat", "/dev/shm"):
+                with self.subTest(path=path):
+                    self.assertEqual(check_local_path(Path(path), excluded), Path(path))

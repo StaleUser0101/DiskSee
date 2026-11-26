@@ -2,7 +2,9 @@
 
 import os
 import subprocess
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from threading import BoundedSemaphore, Event
 from time import monotonic
@@ -14,11 +16,14 @@ from textual import events, on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
+from textual.geometry import Size
 from textual.message import Message
 from textual.widgets import DataTable, Static
+from textual.widgets.data_table import RowKey
 from textual.worker import get_current_worker
 
 from .formatting import display_name, fit_path, format_size
+from .mounts import StoragePolicyError
 from .scanner import ScanEntry, ScanProgress, ScanResult, Usage, scan
 from .shortcut_help import ShortcutHelp
 from .storage_picker import StoragePicker
@@ -41,6 +46,29 @@ class ScanFinished(Message):
     entries: list[ScanEntry]
     incomplete: set[Path]
     select: Path | None
+    storage_error: str | None
+
+
+class EntryTable(DataTable):
+    """The browser uses explicit column widths and only single-line rows."""
+
+    def _update_dimensions(self, new_rows: Iterable[RowKey]) -> None:
+        # Textual normally measures every cell here, including off-screen rows.
+        width = sum(column.get_render_width(self) for column in self.columns.values())
+        self.virtual_size = Size(width, self.row_count + self.header_height)
+
+
+@dataclass(slots=True)
+class EntryLabel:
+    entry: ScanEntry
+    render: Callable[[ScanEntry], Text]
+
+    def __rich__(self) -> Text:
+        return self.render(self.entry)
+
+    @property
+    def plain(self) -> str:
+        return self.__rich__().plain
 
 
 def usage_bar(fraction: float, width: int, accent: str, muted: str) -> Text:
@@ -93,6 +121,7 @@ class DiskSee(App):
         self.visible_entries: list[ScanEntry] = []
         self.incomplete: set[Path] = set()
         self.result: ScanResult | None = None
+        self.storage_error: str | None = None
         self.scan_stop: Event | None = None
         self.pending_mount: Path | None = None
         self.capacity_slots = BoundedSemaphore(4)
@@ -119,7 +148,7 @@ class DiskSee(App):
         with Horizontal(id="location"):
             yield Static(id="directory", markup=False)
             yield Static(id="directory-size", markup=False)
-        yield DataTable(id="entries", cursor_type="row", cell_padding=0)
+        yield EntryTable(id="entries", cursor_type="row", cell_padding=0)
         yield Static(id="shortcuts", markup=False)
 
     def on_mount(self) -> None:
@@ -132,6 +161,7 @@ class DiskSee(App):
             return
         stop = self.scan_stop = Event()
         self.scan_progress = ScanProgress(0, 0, 0)
+        self.storage_error = None
         if path != self.path or self.result is None:
             self.path = path
             self.entries = []
@@ -144,20 +174,30 @@ class DiskSee(App):
 
     def scan_directory(self, path: Path, stop: Event, select: Path | None) -> None:
         worker = get_current_worker()
-        entries: dict[Path, ScanEntry] = {}
+        entries: list[ScanEntry] = []
         incomplete: set[Path] = set()
+        unreported: dict[Path, ScanEntry] = {}
+        storage_error = None
+        child_depth = len(path.parts) + 1
         last_update = 0.0
 
         def record(entry: ScanEntry) -> None:
-            if entry.path.parent == path:
-                entries[entry.path] = entry
+            if len(entry.path.parts) == child_depth:
+                entries.append(entry)
+                if unreported:
+                    unreported.pop(entry.path, None)
 
-        def record_error(failed_path: Path, _error: OSError) -> None:
+        def record_error(failed_path: Path, error: OSError) -> None:
+            nonlocal storage_error
+            if failed_path == path and isinstance(error, StoragePolicyError):
+                storage_error = error.strerror
+                return
             relative = failed_path.relative_to(path)
             if relative.parts:
                 child = path / relative.parts[0]
                 incomplete.add(child)
-                entries.setdefault(child, ScanEntry(child, len(relative.parts) > 1, Usage()))
+                if child not in unreported:
+                    unreported[child] = ScanEntry(child, len(relative.parts) > 1, Usage())
 
         def report(progress: ScanProgress) -> None:
             nonlocal last_update
@@ -172,7 +212,8 @@ class DiskSee(App):
             progress_interval=1,
         )
         if not worker.is_cancelled:
-            self.post_message(ScanFinished(stop, result, list(entries.values()), incomplete, select))
+            entries.extend(unreported.values())
+            self.post_message(ScanFinished(stop, result, entries, incomplete, select, storage_error))
 
     @on(ScanAdvanced)
     def update_progress(self, message: ScanAdvanced) -> None:
@@ -191,6 +232,7 @@ class DiskSee(App):
             self.start_scan(path)
             return
         self.result = message.result
+        self.storage_error = message.storage_error
         self.entries = message.entries
         self.incomplete = message.incomplete
         self.scan_progress = message.result.progress
@@ -276,6 +318,8 @@ class DiskSee(App):
                 full, short = f"Scanning · {progress.entries_seen:,} entries · Esc cancels", f"Scan {progress.entries_seen:,}"
         elif self.result is not None and self.result.cancelled:
             full, short = "Scan cancelled · partial totals", "Cancelled"
+        elif self.storage_error:
+            full, short = self.storage_error, "Not local"
         elif progress.errors or progress.skipped_filesystems:
             full = f"Incomplete · {progress.errors:,} errors · {progress.skipped_filesystems:,} mounts skipped"
             short = "Incomplete"
@@ -350,25 +394,37 @@ class DiskSee(App):
             metric.append(f"{label}\n", style=muted)
             metric.append(size, style="bold")
             self.query_one(f"#{widget_id}", Static).update(metric)
-        capacity_width = max(1, width - 12)
         fraction = capacity.used_bytes / capacity.total_bytes if capacity and capacity.total_bytes else 0
+        suffix = f"  {fraction:.0%} used" if capacity else "  — used"
+        if len(suffix) >= width - 2:
+            suffix = f" {fraction:.0%}" if capacity else " —"
+        capacity_width = max(0, width - 2 - len(suffix))
         total_bar = usage_bar(fraction, capacity_width, accent, muted)
-        total_bar.append(f"  {fraction:.0%} used" if capacity else "  — used", style="bold")
+        total_bar.append(suffix, style="bold")
         self.query_one("#capacity", Static).update(total_bar)
         total = self.size_bytes(self.result.usage) if self.result else 0
         directory_size = format_size(total) if self.result else "—"
         measurement = "Apparent:" if self.apparent_size else "Allocated:"
         if len(measurement) + 1 + len(directory_size) > width - 4:
             directory_size = directory_size.replace(" ", "").replace("iB", "")
+            if width < 22 and len(measurement) + 1 + len(directory_size) > width - 4:
+                measurement = "Appar:" if self.apparent_size else "Alloc:"
         directory_size = f"{measurement} {directory_size}"
         path_width = max(1, width - 3 - len(directory_size))
         self.query_one("#directory", Static).update(fit_path(str(self.path), path_width))
         self.query_one("#directory-size", Static).update(directory_size)
 
-        share_width = 5 if width < 28 else (6 if compact else 8)
-        size_width = 7 if width < 28 else (9 if compact else 11)
-        bar_width = max(3, min(22, width // 4, width - size_width - share_width - 7))
-        name_width = max(4, width - size_width - bar_width - share_width - (11 if padded else 3))
+        very_narrow = width < 22
+        if very_narrow:
+            share_width = 4
+            size_width = min(6, max(3, width - 10))
+            bar_width = 1 if width >= 17 else 0
+            name_width = max(1, width - size_width - bar_width - share_width - 3)
+        else:
+            share_width = 5 if width < 28 else (6 if compact else 8)
+            size_width = 7 if width < 28 else (9 if compact else 11)
+            bar_width = max(3, min(22, width // 4, width - size_width - share_width - 7))
+            name_width = max(4, width - size_width - bar_width - share_width - (11 if padded else 3))
         table.clear(columns=True)
         table.cell_padding = int(padded)
         name_label, size_label = "Name", "Size"
@@ -376,29 +432,50 @@ class DiskSee(App):
             name_label = f"Name {self.sort_direction}" if name_width >= 6 else f"Nm{self.sort_direction}"
         else:
             size_label = f"Size {self.sort_direction}"
-        for label, column_width in (
+        columns = (
             (name_label, name_width), (size_label.rjust(size_width), size_width),
-            ("Usage" if bar_width >= 5 else "Use", bar_width), ("%", share_width),
-        ):
-            table.add_column(label, width=column_width)
+            ("Usage" if bar_width >= 5 else "Use", bar_width),
+            ("%", share_width),
+        )
+        for label, column_width in columns:
+            if column_width:
+                table.add_column(label[:column_width], width=column_width)
+
+        incomplete = self.incomplete
+        folder_icon, file_icon = self.folder_icon, self.file_icon
+
+        def render_name(entry: ScanEntry) -> Text:
+            name = Text()
+            if entry.path in incomplete:
+                name.append("! ", style=f"bold {accent}")
+            if name_width >= 4:
+                icon, color = (folder_icon, accent) if entry.is_directory else (file_icon, muted)
+                name.append(f"{icon} ", style=color)
+            name.append(display_name(entry.path.name))
+            name.truncate(name_width, overflow="ellipsis")
+            return name
+
+        @lru_cache(maxsize=1024)
+        def size_cell(size: int) -> str:
+            formatted = format_size(size)
+            if very_narrow and len(formatted) > size_width:
+                formatted = formatted.replace(" ", "").replace("iB", "")
+                if len(formatted) > size_width and "." in formatted:
+                    formatted = formatted.split(".", 1)[0] + formatted[-1]
+            return formatted.rjust(size_width)
+
+        @lru_cache(maxsize=None)
+        def bar_cell(half_cells: int) -> Text:
+            return usage_bar(half_cells / (2 * bar_width), bar_width, accent, muted)
+
         for entry in self.visible_entries:
             size = self.size_bytes(entry.usage)
             fraction = size / total if total else 0
-            name = Text()
-            if entry.path in self.incomplete:
-                name.append("! ", style=f"bold {accent}")
-            if entry.is_directory:
-                name.append(f"{self.folder_icon} ", style=accent)
-            else:
-                name.append(f"{self.file_icon} ", style=muted)
-            name.append(display_name(entry.path.name))
-            name.truncate(name_width, overflow="ellipsis")
-            table.add_row(
-                name,
-                format_size(size).rjust(size_width),
-                usage_bar(fraction, bar_width, accent, muted),
-                f"{fraction:5.1%}",
-            )
+            cells = (EntryLabel(entry, render_name), size_cell(size))
+            if bar_width:
+                cells += (bar_cell(round(fraction * bar_width * 2)),)
+            percentage = f"{fraction:4.0%}" if very_narrow else f"{fraction:5.1%}"
+            table.add_row(*cells, percentage)
         row = next((i for i, entry in enumerate(self.visible_entries) if entry.path == selected), 0)
         table.move_cursor(row=row)
 
@@ -421,6 +498,7 @@ class DiskSee(App):
             shortcuts.append(key, style=f"bold {accent}")
             if label:
                 shortcuts.append(f" {label}")
+        shortcuts.truncate(max(1, available), overflow="crop")
         self.query_one("#shortcuts", Static).update(shortcuts)
 
     @on(DataTable.RowSelected)

@@ -1,5 +1,6 @@
 """Find mounted local block storage in the Linux mount namespace."""
 
+import errno
 import os
 import re
 import stat
@@ -14,8 +15,21 @@ class Mount:
 
 
 _SYSTEM_TREES = frozenset({"dev", "proc", "sys"})
-_REMOTE_FILESYSTEMS = frozenset({"9p", "afs", "ceph", "cifs", "nfs", "nfs4", "smb3", "smbfs"})
+_REMOTE_FILESYSTEMS = frozenset({"9p", "afs", "ceph", "cifs", "coda", "nfs", "nfs4", "smb3", "smbfs"})
+_LOCAL_VIRTUAL_FILESYSTEMS = frozenset({
+    "binfmt_misc", "bpf", "cgroup", "cgroup2", "configfs", "debugfs",
+    "devpts", "devtmpfs", "efivarfs", "fusectl", "hugetlbfs", "mqueue", "nsfs",
+    "overlay", "proc", "pstore", "ramfs", "resctrl", "rootfs", "securityfs",
+    "selinuxfs", "sysfs", "tmpfs", "tracefs",
+})
+_ANONYMOUS_BLOCK_FILESYSTEMS = frozenset({"btrfs", "fuseblk", "bcachefs", "zfs"})
+_MOUNTINFO = Path("/proc/self/mountinfo")
+_SYSFS = Path("/sys")
 _ESCAPE = re.compile(rb"\\([0-3][0-7]{2})")
+
+
+class StoragePolicyError(OSError):
+    """The selected path cannot be verified as local."""
 
 
 def _decode(value: bytes) -> str:
@@ -50,7 +64,7 @@ def _local_device(device: Path, seen: frozenset[Path] = frozenset()) -> bool:
 
 
 def _block_source(source: str, devices: dict[str, Path]) -> Path | None:
-    if not source.startswith("/dev/"):
+    if not source.startswith("/dev/") or ".." in Path(source).parts:
         return None
     try:
         info = os.stat(source)
@@ -69,11 +83,21 @@ def _block_source(source: str, devices: dict[str, Path]) -> Path | None:
     return None
 
 
-def discover_mounts(
-    mountinfo: Path = Path("/proc/self/mountinfo"), sysfs: Path = Path("/sys"),
-) -> list[Mount]:
-    """List proven local block mounts without querying mounted directory paths."""
-    table = mountinfo.read_bytes()
+def _mount_records(mountinfo: Path) -> list[tuple[Mount, str, str, str]]:
+    by_path: dict[Path, tuple[Mount, str, str, str]] = {}
+    for line in mountinfo.read_bytes().splitlines():
+        before, _, after = line.partition(b" - ")
+        fields, filesystem = before.split(), after.split()
+        if len(fields) < 6 or len(filesystem) < 3:
+            continue
+        path = Path(_decode(fields[4]))
+        if path.is_absolute():
+            kind, source = map(_decode, filesystem[:2])
+            by_path[path] = Mount(path, kind), _decode(fields[2]), _decode(fields[3]), source
+    return list(by_path.values())
+
+
+def _block_devices(sysfs: Path) -> tuple[dict[str, Path], list[frozenset[Path]]]:
     devices = {
         node.name: node.resolve()
         for node in _children(sysfs / "dev" / "block")
@@ -83,37 +107,90 @@ def discover_mounts(
         frozenset(member.resolve() for member in _children(volume / "devices"))
         for volume in _children(sysfs / "fs" / "btrfs")
     ]
-    by_path: dict[Path, tuple[Mount, str, str, str]] = {}
-    for line in table.splitlines():
-        before, _, after = line.partition(b" - ")
-        fields, filesystem = before.split(), after.split()
-        if len(fields) < 6 or len(filesystem) < 3:
+    return devices, btrfs_groups
+
+
+def _backing_devices(
+    kind: str, number: str, source: str,
+    devices: dict[str, Path], btrfs_groups: list[frozenset[Path]],
+) -> frozenset[Path]:
+    if kind in _REMOTE_FILESYSTEMS or kind == "fuse" or kind.startswith("fuse."):
+        return frozenset()
+    device = devices.get(number)
+    if device is None and kind in _ANONYMOUS_BLOCK_FILESYSTEMS:
+        device = _block_source(source, devices)
+    if device is None:
+        return frozenset()
+    if kind == "btrfs":
+        for group in btrfs_groups:
+            if device in group:
+                return group
+    return frozenset({device})
+
+
+def excluded_storage_mounts(mountinfo: Path = _MOUNTINFO, sysfs: Path = _SYSFS) -> set[Path]:
+    """Identify remote or unverified mounts without probing their mount points."""
+    try:
+        records = _mount_records(mountinfo)
+    except OSError as error:
+        raise StoragePolicyError(error.errno, "Cannot verify local storage") from error
+    if not any(mount.path == Path("/") for mount, *_ in records):
+        raise StoragePolicyError(errno.EIO, "Cannot verify local storage")
+    devices, btrfs_groups = _block_devices(sysfs)
+    return _excluded_mounts(records, devices, btrfs_groups)
+
+
+def _excluded_mounts(
+    records: list[tuple[Mount, str, str, str]],
+    devices: dict[str, Path], btrfs_groups: list[frozenset[Path]],
+) -> set[Path]:
+    verified: dict[tuple[str, str, str], bool] = {}
+    excluded: set[Path] = set()
+    for mount, number, _root, source in records:
+        kind = mount.filesystem
+        if kind in _LOCAL_VIRTUAL_FILESYSTEMS:
             continue
-        path = Path(_decode(fields[4]))
-        if path.is_absolute():
-            kind, source = map(_decode, filesystem[:2])
-            by_path[path] = Mount(path, kind), _decode(fields[2]), _decode(fields[3]), source
+        key = kind, number, source
+        if key not in verified:
+            backing = _backing_devices(kind, number, source, devices, btrfs_groups)
+            verified[key] = bool(backing) and all(_local_device(member) for member in backing)
+        if not verified[key]:
+            excluded.add(mount.path)
+    return excluded
+
+
+def check_local_path(path: Path, excluded: set[Path]) -> Path:
+    """Check each path prefix in traversal order, without resolving symlinks."""
+    prefix = Path("/")
+    for part in ("", *path.absolute().parts[1:]):
+        prefix = prefix.parent if part == ".." else prefix / part
+        if prefix in excluded:
+            raise StoragePolicyError(errno.EOPNOTSUPP, "Network or unverified storage is not supported")
+    return prefix
+
+
+def discover_mounts(
+    mountinfo: Path = _MOUNTINFO, sysfs: Path = _SYSFS,
+) -> list[Mount]:
+    """List proven local block mounts without querying mounted directory paths."""
+    records = _mount_records(mountinfo)
+    devices, btrfs_groups = _block_devices(sysfs)
+    excluded = _excluded_mounts(records, devices, btrfs_groups)
 
     mounts: list[Mount] = []
     roots: dict[tuple[str, frozenset[Path]], set[Path]] = {}
     system_volume = None
     for mount, number, root, source in sorted(
-        by_path.values(), key=lambda item: (len(item[0].path.parts), item[0].path),
+        records, key=lambda item: (len(item[0].path.parts), item[0].path),
     ):
         tree = mount.path.parts[1:2]
         if tree and tree[0] in _SYSTEM_TREES:
             continue
+        if mount.path in excluded or any(parent in excluded for parent in mount.path.parents):
+            continue
         kind = mount.filesystem
-        if kind in _REMOTE_FILESYSTEMS or kind.startswith("fuse."):
-            continue
-        device = devices.get(number)
-        if device is None and kind in {"btrfs", "fuseblk", "bcachefs", "zfs"}:
-            device = _block_source(source, devices)
-        if device is None:
-            continue
-        members = next((group for group in btrfs_groups if device in group), None) if kind == "btrfs" else None
-        backing = members or frozenset({device})
-        if not all(_local_device(member) for member in backing):
+        backing = _backing_devices(kind, number, source, devices, btrfs_groups)
+        if not backing or not all(_local_device(member) for member in backing):
             continue
 
         volume = kind, backing

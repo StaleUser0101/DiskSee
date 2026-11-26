@@ -1,7 +1,10 @@
 import asyncio
+import io
 import os
+import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from threading import Event
 from time import sleep
@@ -11,7 +14,8 @@ from unittest.mock import patch
 from textual.widgets import DataTable, Static
 from textual.containers import VerticalScroll
 
-from disksee.app import DiskSee, format_size
+from disksee.app import DiskSee, EntryLabel, format_size
+from disksee.cli import main
 from disksee.shortcut_help import ShortcutHelp
 from disksee.scanner import scan
 from disksee.theme import FALLBACK, load_theme
@@ -42,7 +46,91 @@ async def wait_for_scan(app, pilot):
             await pilot.pause()
 
 
+class CommandLineTests(unittest.TestCase):
+    def test_rejects_network_path_before_opening_interface(self):
+        stderr = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["disksee", "/mnt/remote/folder"]),
+            patch("disksee.cli.excluded_storage_mounts", return_value={Path("/mnt/remote")}),
+            patch("disksee.app.DiskSee") as app,
+            redirect_stderr(stderr),
+            self.assertRaises(SystemExit) as exit_error,
+        ):
+            main()
+        self.assertEqual(exit_error.exception.code, 2)
+        self.assertIn("Network or unverified storage is not supported", stderr.getvalue())
+        app.assert_not_called()
+
+
 class InterfaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_flat_table_formats_names_only_as_needed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for index in range(300):
+                (root / f"entry-{index:03}").touch()
+            rendered = set()
+            original = EntryLabel.__rich__
+
+            def record(label):
+                rendered.add(label.entry.path.name)
+                return original(label)
+
+            with patch.object(EntryLabel, "__rich__", record):
+                app = DiskSee(path=root, theme_path=root / "colors.toml")
+                async with app.run_test(size=(80, 24)) as pilot:
+                    await wait_for_scan(app, pilot)
+                    await pilot.pause()
+                    self.assertEqual(app.query_one(DataTable).row_count, 300)
+                    self.assertGreater(len(rendered), 0)
+                    self.assertLess(len(rendered), 100)
+                    await pilot.press("ctrl+end")
+                    await pilot.pause()
+                    self.assertEqual(app.selected_path(), root / "entry-299")
+                    self.assertIn("entry-299", rendered)
+
+    async def test_remote_path_rejection_and_navigation_recheck(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            changed_mount = root / "folder"
+            changed_mount.mkdir()
+            excluded = set()
+            with patch("disksee.scanner.excluded_storage_mounts", return_value=excluded):
+                app = DiskSee(path=root, theme_path=root / "colors.toml")
+                async with app.run_test(size=(100, 28)) as pilot:
+                    await wait_for_scan(app, pilot)
+                    self.assertEqual(app.selected_path(), changed_mount)
+                    excluded.add(changed_mount)
+                    await pilot.press("enter")
+                    await wait_for_scan(app, pilot)
+                    self.assertIn("Network or unverified storage", app.query_one("#scan-status", Static).content)
+                    self.assertIsNone(app.result.capacity)
+                    await pilot.press("backspace")
+                    await wait_for_scan(app, pilot)
+                    self.assertEqual(app.path, root)
+                    self.assertEqual(app.query_one(DataTable).row_count, 0)
+                    self.assertEqual(app.result.progress.skipped_filesystems, 1)
+
+    async def test_full_dashboard_and_table_fit_very_narrow_terminals(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "one").write_bytes(b"x")
+            stats = SimpleNamespace(f_frsize=1024, f_blocks=100, f_bfree=0, f_bavail=0)
+            with patch("disksee.scanner.os.fstatvfs", return_value=stats):
+                app = DiskSee(path=root, theme_path=root / "colors.toml")
+                async with app.run_test(size=(100, 28)) as pilot:
+                    await wait_for_scan(app, pilot)
+                    table = app.query_one(DataTable)
+                    capacity = app.query_one("#capacity", Static)
+                    for width in (100, 22, 20, 16):
+                        await pilot.resize_terminal(width, 10)
+                        await pilot.pause()
+                        update = app.screen._compositor.render_update(full=True)
+                        line = "".join(strip.text for strip in update.strips[capacity.region.y])
+                        self.assertIn("100% used", line)
+                        self.assertLessEqual(table.virtual_size.width, table.size.width)
+                        self.assertEqual(app.selected_path(), root / "one")
+                    self.assertEqual(len(table.columns), 3)
+
     async def test_shortcut_help_layout_and_modal_key_isolation(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
