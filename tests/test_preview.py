@@ -41,6 +41,71 @@ async def wait_for_scan(app, pilot):
 
 
 class InterfaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_hidden_toggle_filters_rows_without_changing_usage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            visible = root / "visible"
+            hidden_dir = root / ".folder"
+            visible.mkdir()
+            hidden_dir.mkdir()
+            (visible / ".only").write_bytes(b"x" * 8192)
+            hidden_file = root / ".large"
+            hidden_file.write_bytes(b"x" * 65536)
+
+            with patch("disksee.app.scan", wraps=scan) as scan_mock:
+                app = DiskSee(path=root, theme_path=root / "colors.toml")
+                async with app.run_test(size=(100, 28)) as pilot:
+                    await wait_for_scan(app, pilot)
+                    table = app.query_one(DataTable)
+                    status = app.query_one("#scan-status", Static)
+                    size = app.query_one("#directory-size", Static)
+                    self.assertEqual({entry.path for entry in app.visible_entries}, {visible, hidden_dir, hidden_file})
+                    self.assertIn("H Hidden", app.query_one("#shortcuts", Static).content.plain)
+                    visible_row = next(i for i, entry in enumerate(app.visible_entries) if entry.path == visible)
+                    table.move_cursor(row=visible_row)
+                    original_total = size.content
+                    original_share = table.get_row_at(visible_row)[3]
+                    self.assertLess(float(original_share.strip("% ")), 100)
+
+                    await pilot.press("h")
+                    self.assertEqual(table.row_count, 1)
+                    self.assertEqual(app.selected_path(), visible)
+                    self.assertEqual(table.get_row_at(0)[3], original_share)
+                    self.assertEqual(size.content, original_total)
+                    self.assertIn("Hidden entries not shown", status.content)
+                    await pilot.press("s", "a")
+                    self.assertEqual(app.selected_path(), visible)
+                    self.assertEqual(scan_mock.call_count, 1)
+
+                    await pilot.press("enter")
+                    await wait_for_scan(app, pilot)
+                    self.assertEqual(app.path, visible)
+                    self.assertEqual(table.row_count, 0)
+                    self.assertIn("Only hidden entries", status.content)
+                    await pilot.press("enter")
+                    self.assertEqual(scan_mock.call_count, 2)
+                    (visible / ".new").touch()
+                    await pilot.press("r")
+                    await wait_for_scan(app, pilot)
+                    self.assertEqual(table.row_count, 0)
+                    self.assertEqual(len(app.entries), 2)
+
+                    await pilot.resize_terminal(22, 10)
+                    await pilot.pause()
+                    self.assertIn("H−", status.content)
+                    await pilot.press("backspace")
+                    await wait_for_scan(app, pilot)
+                    self.assertEqual(app.selected_path(), visible)
+                    self.assertEqual(table.row_count, 1)
+                    await pilot.press("h")
+                    self.assertEqual(table.row_count, 3)
+                    self.assertEqual(app.selected_path(), visible)
+                    index = next(i for i, entry in enumerate(app.visible_entries) if entry.path == hidden_file)
+                    table.move_cursor(row=index)
+                    await pilot.press("h")
+                    self.assertEqual(app.selected_path(), visible)
+                    self.assertEqual(scan_mock.call_count, 4)
+
     async def test_size_mode_uses_cached_results_and_survives_navigation_and_refresh(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

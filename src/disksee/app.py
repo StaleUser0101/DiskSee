@@ -77,6 +77,7 @@ class DiskSee(App):
         Binding("s", "toggle_sort", "Sort"),
         Binding("o", "reverse_sort", "Reverse"),
         Binding("a", "toggle_size_mode", "Size Mode"),
+        Binding("h", "toggle_hidden", "Hidden"),
         Binding("r", "refresh_directory", "Refresh"),
         Binding("d", "select_storage", "Drives"),
         Binding("q", "quit", "Quit"),
@@ -87,6 +88,7 @@ class DiskSee(App):
         self.theme_path = theme_path or Path.home() / ".local/state/omarchy/current/theme/colors.toml"
         self.path = (path if path is not None else Path.home()).absolute()
         self.entries: list[ScanEntry] = []
+        self.visible_entries: list[ScanEntry] = []
         self.incomplete: set[Path] = set()
         self.result: ScanResult | None = None
         self.scan_stop: Event | None = None
@@ -96,6 +98,7 @@ class DiskSee(App):
         self.sort_mode: SortMode = "size"
         self.sort_reversed = False
         self.apparent_size = False
+        self.show_hidden = True
         self.folder_icon, self.file_icon = (
             ("\uf07b", "\uf15b") if nerd_font_has("f07b f15b") else ("▸", "▫")
         )
@@ -132,7 +135,7 @@ class DiskSee(App):
             self.entries = []
             self.incomplete = set()
             self.result = None
-            self.draw_entries(selected=0)
+            self.draw_entries()
         else:
             self.draw_status(self.size.width)
         self.run_worker(lambda: self.scan_directory(path, stop, select), thread=True)
@@ -193,7 +196,7 @@ class DiskSee(App):
 
     def selected_path(self) -> Path | None:
         cursor = self.query_one(DataTable).cursor_row
-        return self.entries[cursor].path if 0 <= cursor < len(self.entries) else None
+        return self.visible_entries[cursor].path if 0 <= cursor < len(self.visible_entries) else None
 
     def sort_entries(self, select: Path | None) -> None:
         mode = self.sort_mode
@@ -204,8 +207,7 @@ class DiskSee(App):
             return primary, name.casefold(), name
 
         self.entries.sort(key=sort_key, reverse=self.sort_reversed)
-        selected = next((i for i, entry in enumerate(self.entries) if entry.path == select), 0)
-        self.draw_entries(selected=selected)
+        self.draw_entries(selected=select)
 
     def action_toggle_sort(self) -> None:
         selected = self.selected_path()
@@ -225,6 +227,10 @@ class DiskSee(App):
         selected = self.selected_path()
         self.apparent_size = not self.apparent_size
         self.sort_entries(selected)
+
+    def action_toggle_hidden(self) -> None:
+        self.show_hidden = not self.show_hidden
+        self.draw_entries()
 
     @property
     def sort_direction(self) -> str:
@@ -265,10 +271,21 @@ class DiskSee(App):
             short = "Incomplete"
         elif not self.entries:
             full, short = "Empty directory", "Empty"
+        elif not self.visible_entries:
+            full, short = "Only hidden entries", "Hidden"
         else:
             full, short = "Scan complete", "Complete"
         status = self.query_one("#scan-status", Static)
         space = max(1, width - 11)
+        if not self.show_hidden:
+            hidden = " · Hidden entries not shown"
+            status.tooltip = full + hidden
+            if len(full + hidden) <= space:
+                status.update(full + hidden)
+            else:
+                indicator = " H−"
+                status.update(short[:max(0, space - len(indicator))] + indicator[-space:])
+            return
         status.tooltip = full
         status.update(full if len(full) <= space else short[:space])
 
@@ -294,9 +311,12 @@ class DiskSee(App):
             if isinstance(self.screen, StoragePicker):
                 self.screen.draw_help()
 
-    def draw_entries(self, selected: int | None = None, *, width: int | None = None) -> None:
+    def draw_entries(self, selected: Path | None = None, *, width: int | None = None) -> None:
         table = self.query_one(DataTable)
-        selected = table.cursor_row if selected is None else selected
+        selected = self.selected_path() if selected is None else selected
+        self.visible_entries = self.entries if self.show_hidden else [
+            entry for entry in self.entries if not entry.path.name.startswith(".")
+        ]
         width = self.size.width if width is None else width
         compact = width < 50
         padded = width >= 48
@@ -349,7 +369,7 @@ class DiskSee(App):
             ("Usage" if bar_width >= 5 else "Use", bar_width), ("%", share_width),
         ):
             table.add_column(label, width=column_width)
-        for entry in self.entries:
+        for entry in self.visible_entries:
             size = self.size_bytes(entry.usage)
             fraction = size / total if total else 0
             name = Text()
@@ -367,23 +387,24 @@ class DiskSee(App):
                 usage_bar(fraction, bar_width, accent, muted),
                 f"{fraction:5.1%}",
             )
-        table.move_cursor(row=min(selected, max(0, table.row_count - 1)))
+        row = next((i for i, entry in enumerate(self.visible_entries) if entry.path == selected), 0)
+        table.move_cursor(row=row)
 
     def draw_shortcuts(self, width: int, accent: str) -> None:
         controls = (
             ("↑↓", "Browse"), ("↵", "Open"), ("⌫", "Parent"),
-            ("S/O", "Sort/Reverse"), ("A", "Size Mode"),
+            ("S/O", "Sort/Reverse"), ("A", "Size Mode"), ("H", "Hidden"),
             ("R", "Refresh"), ("D", "Drives"), ("Q", "Quit"),
         )
         separator = "   "
         available = width - 2
         if cell_len(separator.join(f"{key} {label}" for key, label in controls)) > available:
             controls = (
-                ("↑↓", "Move"), ("↵", "Open"), ("⌫", "Up"),
-                ("S/O", "Sort/Reverse"), ("A", "Size Mode"), ("R", "Refresh"), ("D", "Drives"), ("Q", "Quit"),
+                ("↑↓", "Move"), ("↵", ""), ("⌫", "Up"),
+                *controls[3:],
             )
             separator = " "
-        if cell_len(separator.join(f"{key} {label}" for key, label in controls)) > available:
+        if cell_len(separator.join(f"{key} {label}".rstrip() for key, label in controls)) > available:
             separator = " "
             controls = tuple((key, "Refresh" if key == "R" else "") for key, _ in controls)
             if cell_len(" ".join(key for key, _ in controls) + " Refresh") > available:
@@ -399,8 +420,8 @@ class DiskSee(App):
 
     @on(DataTable.RowSelected)
     def row_selected(self, event: DataTable.RowSelected) -> None:
-        if 0 <= event.cursor_row < len(self.entries):
-            entry = self.entries[event.cursor_row]
+        if 0 <= event.cursor_row < len(self.visible_entries):
+            entry = self.visible_entries[event.cursor_row]
             if entry.is_directory:
                 self.start_scan(entry.path)
 

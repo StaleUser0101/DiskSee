@@ -27,6 +27,7 @@ DiskSee opens your home directory by default. Pass an optional directory path to
 | S | Toggle between size (largest first) and case-insensitive name (A–Z) |
 | O | Reverse the current sort order |
 | A | Toggle between allocated disk space and apparent (logical) size |
+| H | Show or hide files and directories whose names start with a period |
 | R | Refresh the current directory and filesystem capacity |
 | D | Choose a mounted drive |
 | Q | Quit |
@@ -34,6 +35,8 @@ DiskSee opens your home directory by default. Pass an optional directory path to
 Refresh keeps the current listing visible while rescanning and preserves the sort order and selected entry if it still exists in the new results. While a scan is active, DiskSee ignores additional refresh and navigation requests until the scan finishes or cancellation is processed.
 
 Allocated size measures the disk blocks charged to an entry. Apparent size measures its logical length, so sparse files can appear much larger in this mode. Switching measurements uses the current scan results and updates sizes, bars, percentages, and size ordering. The measurement and selection are preserved across navigation and refresh where applicable. The filesystem dashboard continues to show actual usage in both modes.
+
+Hidden entries are shown by default. H filters the current listing without rescanning, and the setting carries across navigation and refresh. Directory totals and usage percentages still include hidden contents. The header shows `Hidden entries not shown` (or `H−` in narrow terminals) while the filter is active.
 
 ### Drives picker
 
