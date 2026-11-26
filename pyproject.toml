@@ -8,8 +8,13 @@ version = "0.1.0"
 description = "A terminal disk usage analyzer for Linux"
 readme = "README.md"
 requires-python = ">=3.11"
+authors = [{ name = "StaleUser0101" }]
 license = "MIT"
-dependencies = ["textual>=8.2.8,<9"]
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+dependencies = [
+    "rich>=14.2.0,<16",
+    "textual>=8.2.8,<9",
+]
 
 [project.scripts]
 disksee = "disksee.cli:main"

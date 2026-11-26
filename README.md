@@ -106,4 +106,6 @@ The theme adapter reads the active palette at startup and refreshes after Omarch
 
 ## License
 
-The project declares MIT licensing. The copyright notice and license file are pending confirmation of the copyright holder before public distribution.
+DiskSee is licensed under the [MIT License](LICENSE). Copyright (c) 2026 StaleUser0101.
+
+Dependency licenses and attributions are listed in [Third-party notices](THIRD_PARTY_NOTICES.md).
