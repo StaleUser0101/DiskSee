@@ -22,7 +22,7 @@ from .scanner import ScanEntry, ScanProgress, ScanResult, Usage, scan
 from .theme import load_theme
 
 
-SortMode = Literal["size", "name", "count"]
+SortMode = Literal["size", "name"]
 
 
 @dataclass
@@ -91,10 +91,9 @@ class DiskSee(App):
     BINDINGS = [
         Binding("backspace", "parent_directory", "Parent"),
         Binding("escape", "cancel_scan", "Cancel scan"),
-        Binding("s", "sort_size", "Size"),
-        Binding("n", "sort_name", "Name"),
-        Binding("c", "sort_count", "Count"),
+        Binding("s", "toggle_sort", "Sort"),
         Binding("o", "reverse_sort", "Reverse"),
+        Binding("r", "refresh_directory", "Refresh"),
         Binding("q", "quit", "Quit"),
     ]
 
@@ -134,15 +133,18 @@ class DiskSee(App):
 
     def start_scan(self, path: Path, select: Path | None = None) -> None:
         if self.scan_stop is not None:
-            self.scan_stop.set()
+            return
         stop = self.scan_stop = Event()
-        self.path = path
-        self.entries = []
-        self.incomplete = set()
-        self.result = None
         self.scan_progress = ScanProgress(0, 0, 0)
-        self.draw_entries(selected=0)
-        self.run_worker(lambda: self.scan_directory(path, stop, select), thread=True, exclusive=True)
+        if path != self.path or self.result is None:
+            self.path = path
+            self.entries = []
+            self.incomplete = set()
+            self.result = None
+            self.draw_entries(selected=0)
+        else:
+            self.draw_status(self.size.width)
+        self.run_worker(lambda: self.scan_directory(path, stop, select), thread=True)
 
     def scan_directory(self, path: Path, stop: Event, select: Path | None) -> None:
         worker = get_current_worker()
@@ -186,22 +188,23 @@ class DiskSee(App):
     def finish_scan(self, message: ScanFinished) -> None:
         if message.cancellation is not self.scan_stop:
             return
+        selected = self.selected_path() if self.result is not None else message.select
         self.scan_stop = None
         self.result = message.result
         self.entries = message.entries
         self.incomplete = message.incomplete
         self.scan_progress = message.result.progress
-        self.sort_entries(message.select)
+        self.sort_entries(selected)
+
+    def selected_path(self) -> Path | None:
+        cursor = self.query_one(DataTable).cursor_row
+        return self.entries[cursor].path if 0 <= cursor < len(self.entries) else None
 
     def sort_entries(self, select: Path | None) -> None:
         mode = self.sort_mode
 
         def sort_key(entry: ScanEntry) -> tuple[int, str, str]:
-            primary = 0
-            if mode == "size":
-                primary = -entry.usage.allocated_bytes
-            elif mode == "count":
-                primary = -entry.item_count
+            primary = -entry.usage.allocated_bytes if mode == "size" else 0
             name = entry.path.name
             return primary, name.casefold(), name
 
@@ -209,29 +212,16 @@ class DiskSee(App):
         selected = next((i for i, entry in enumerate(self.entries) if entry.path == select), 0)
         self.draw_entries(selected=selected)
 
-    def change_sort(self, mode: SortMode | None = None) -> None:
-        if mode == self.sort_mode:
-            return
-        cursor = self.query_one(DataTable).cursor_row
-        selected = self.entries[cursor].path if 0 <= cursor < len(self.entries) else None
-        if mode is None:
-            self.sort_reversed = not self.sort_reversed
-        else:
-            self.sort_mode = mode
-            self.sort_reversed = False
+    def action_toggle_sort(self) -> None:
+        selected = self.selected_path()
+        self.sort_mode = "name" if self.sort_mode == "size" else "size"
+        self.sort_reversed = False
         self.sort_entries(selected)
 
-    def action_sort_size(self) -> None:
-        self.change_sort("size")
-
-    def action_sort_name(self) -> None:
-        self.change_sort("name")
-
-    def action_sort_count(self) -> None:
-        self.change_sort("count")
-
     def action_reverse_sort(self) -> None:
-        self.change_sort()
+        selected = self.selected_path()
+        self.sort_reversed = not self.sort_reversed
+        self.sort_entries(selected)
 
     @property
     def sort_direction(self) -> str:
@@ -242,6 +232,9 @@ class DiskSee(App):
         if self.scan_stop is not None:
             self.scan_stop.set()
             self.draw_status(self.size.width)
+
+    def action_refresh_directory(self) -> None:
+        self.start_scan(self.path)
 
     def draw_status(self, width: int) -> None:
         progress = self.scan_progress
@@ -261,14 +254,8 @@ class DiskSee(App):
             full, short = "Scan complete", "Complete"
         status = self.query_one("#scan-status", Static)
         space = max(1, width - 11)
-        sort_label = ""
-        if self.sort_mode == "count":
-            sort_label = f" · Count {self.sort_direction}"
-            if len(short) + len(sort_label) > space:
-                sort_label = f" C{self.sort_direction}"
-        status.tooltip = full + (f" · Count {self.sort_direction}" if sort_label else "")
-        space = max(0, space - len(sort_label))
-        status.update((full if len(full) <= space else short[:space]) + sort_label)
+        status.tooltip = full
+        status.update(full if len(full) <= space else short[:space])
 
     def on_resize(self, event: events.Resize) -> None:
         if self.query(DataTable):
@@ -341,7 +328,7 @@ class DiskSee(App):
         name_label, size_label = "Name", "Size"
         if self.sort_mode == "name":
             name_label = f"Name {self.sort_direction}" if name_width >= 6 else f"Nm{self.sort_direction}"
-        elif self.sort_mode == "size":
+        else:
             size_label = f"Size {self.sort_direction}"
         for label, column_width in (
             (name_label, name_width), (size_label.rjust(size_width), size_width),
@@ -371,19 +358,22 @@ class DiskSee(App):
     def draw_shortcuts(self, width: int, accent: str) -> None:
         controls = (
             ("↑↓", "Browse"), ("↵", "Open"), ("⌫", "Parent"),
-            ("S", "Size"), ("N", "Name"), ("C", "Count"), ("O", "Reverse"), ("Q", "Quit"),
+            ("S/O", "Sort/Reverse"),
+            ("R", "Refresh"), ("Q", "Quit"),
         )
         separator = "   "
         available = width - 2
         if cell_len(separator.join(f"{key} {label}" for key, label in controls)) > available:
             controls = (
                 ("↑↓", "Move"), ("↵", "Open"), ("⌫", "Up"),
-                ("S/N/C", "Sort"), ("O", "Reverse"), ("Q", "Quit"),
+                ("S/O", "Sort/Reverse"), ("R", "Refresh"), ("Q", "Quit"),
             )
             separator = "  "
         if cell_len(separator.join(f"{key} {label}" for key, label in controls)) > available:
-            controls = tuple((key, "") for key, _ in controls)
             separator = " "
+            controls = tuple((key, "Refresh" if key == "R" else "") for key, _ in controls)
+            if cell_len(" ".join(key for key, _ in controls) + " Refresh") > available:
+                controls = tuple((key, "") for key, _ in controls)
         shortcuts = Text()
         for key, label in controls:
             if shortcuts:

@@ -3,7 +3,9 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from threading import Event
 from time import sleep
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from textual.widgets import DataTable, Static
@@ -39,6 +41,100 @@ async def wait_for_scan(app, pilot):
 
 
 class InterfaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_refresh_updates_usage_capacity_counts_and_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folder = root / "alpha"
+            folder.mkdir()
+            (root / "beta").write_bytes(b"beta")
+            capacities = [
+                SimpleNamespace(f_frsize=1024, f_blocks=total, f_bfree=free, f_bavail=available)
+                for total, free, available in ((100, 50, 40), (200, 80, 70), (300, 100, 90))
+            ]
+
+            with patch("disksee.scanner.os.fstatvfs", side_effect=capacities) as capacity:
+                app = DiskSee(path=root, theme_path=root / "colors.toml")
+                async with app.run_test(size=(100, 28)) as pilot:
+                    await wait_for_scan(app, pilot)
+                    await pilot.press("s", "o")
+                    table = app.query_one(DataTable)
+                    table.move_cursor(row=1)
+                    self.assertEqual(app.selected_path(), folder)
+                    old_size = app.entries[1].usage.allocated_bytes
+                    (folder / "payload").write_bytes(b"x" * 32768)
+                    (root / "gamma").touch()
+                    await pilot.press("r")
+                    await wait_for_scan(app, pilot)
+
+                    self.assertEqual(app.path, root)
+                    self.assertEqual([entry.path.name for entry in app.entries], ["gamma", "beta", "alpha"])
+                    self.assertEqual(app.selected_path(), folder)
+                    self.assertEqual((app.sort_mode, app.sort_direction), ("name", "↓"))
+                    refreshed = app.entries[table.cursor_row]
+                    self.assertEqual(refreshed.item_count, 1)
+                    size = refreshed.usage.allocated_bytes
+                    self.assertGreater(size, old_size)
+                    self.assertEqual(table.get_row_at(table.cursor_row)[1].strip(), format_size(size))
+                    total = app.result.usage.allocated_bytes
+                    self.assertEqual(table.get_row_at(table.cursor_row)[3], f"{size / total:5.1%}")
+                    for metric, amount in (("total", 200), ("used", 120), ("available", 70)):
+                        self.assertIn(f"{amount} KiB", app.query_one(f"#{metric}", Static).render().plain)
+                    self.assertIn("R Refresh", app.query_one("#shortcuts", Static).content.plain)
+
+                    (folder / "payload").unlink()
+                    folder.rmdir()
+                    await pilot.press("r")
+                    await wait_for_scan(app, pilot)
+                    self.assertEqual(app.selected_path(), root / "gamma")
+                    self.assertEqual(capacity.call_count, 3)
+
+    async def test_refresh_cancels_without_overlapping_scans(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "folder").mkdir()
+            release = Event()
+            attempts = []
+
+            def slow_refresh(path, **options):
+                attempts.append(path)
+                report = options["on_progress"]
+
+                def wait_after_progress(progress):
+                    if progress.entries_seen:
+                        sleep(0.11)
+                        report(progress)
+                        release.wait(timeout=5)
+                    else:
+                        report(progress)
+
+                if len(attempts) == 2:
+                    options["on_progress"] = wait_after_progress
+                return scan(path, **options)
+
+            with patch("disksee.app.scan", side_effect=slow_refresh):
+                app = DiskSee(path=root, theme_path=root / "colors.toml")
+                async with app.run_test(size=(100, 28)) as pilot:
+                    await wait_for_scan(app, pilot)
+                    try:
+                        await pilot.press("r")
+                        async with asyncio.timeout(3):
+                            while app.scan_progress.entries_seen == 0:
+                                await pilot.pause()
+                        status = app.query_one("#scan-status", Static)
+                        self.assertIn("Scanning · 1", status.content)
+                        self.assertEqual(app.query_one(DataTable).row_count, 1)
+                        await pilot.press("r", "enter", "backspace", "escape", "r")
+                        self.assertIn("Cancelling scan", status.content)
+                        self.assertEqual(attempts, [root, root])
+                    finally:
+                        release.set()
+                    await wait_for_scan(app, pilot)
+                    self.assertTrue(app.result.cancelled)
+                    await pilot.press("r")
+                    await wait_for_scan(app, pilot)
+                    self.assertFalse(app.result.cancelled)
+                    self.assertEqual(attempts, [root, root, root])
+
     async def test_sorting_preserves_selection_and_does_not_scan(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -68,39 +164,45 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(names(), ["Beta", "Zulu", "aardvark"])
                     self.assertIn("Size ↓", headings())
                     table.move_cursor(row=1)
-                    await pilot.press("n")
+                    await pilot.press("s")
                     self.assertEqual(names(), ["aardvark", "Beta", "Zulu"])
                     self.assertEqual(selected(), "Zulu")
                     self.assertIn("Name ↑", headings())
                     await pilot.press("o")
                     self.assertEqual(names(), ["Zulu", "Beta", "aardvark"])
                     self.assertIn("Name ↓", headings())
-                    await pilot.press("c")
-                    self.assertEqual(names(), ["Zulu", "aardvark", "Beta"])
-                    self.assertEqual(app.entries[0].item_count, 3)
-                    self.assertIn("Count ↓", app.query_one("#scan-status", Static).content)
+                    await pilot.press("n", "c")
+                    self.assertEqual(names(), ["Zulu", "Beta", "aardvark"])
                     await pilot.press("s")
                     self.assertEqual(names(), ["Beta", "Zulu", "aardvark"])
+                    self.assertIn("Size ↓", headings())
                     self.assertEqual(selected(), "Zulu")
+                    await pilot.press("o")
+                    self.assertEqual(names(), ["aardvark", "Zulu", "Beta"])
+                    self.assertIn("Size ↑", headings())
                     self.assertEqual(scan_mock.call_count, 1)
 
-                    await pilot.press("c", "o")
+                    await pilot.press("s")
+                    self.assertEqual(names(), ["aardvark", "Beta", "Zulu"])
+                    self.assertIn("Name ↑", headings())
+                    self.assertIn("S/O Sort/Reverse", app.query_one("#shortcuts", Static).content.plain)
+                    await pilot.press("o")
                     self.assertEqual(selected(), "Zulu")
                     await pilot.resize_terminal(22, 10)
                     await pilot.pause()
-                    self.assertIn("C↑", app.query_one("#scan-status", Static).content)
-                    self.assertIn("S/N/C", app.query_one("#shortcuts", Static).content.plain)
+                    self.assertTrue(headings()[0].endswith("↓"))
+                    self.assertIn("S/O", app.query_one("#shortcuts", Static).content.plain)
                     self.assertEqual(len(table.columns), 4)
                     self.assertEqual(scan_mock.call_count, 1)
 
                     await pilot.press("enter")
                     await wait_for_scan(app, pilot)
                     self.assertEqual(app.path, folder)
-                    self.assertEqual(names(), ["alpha", "nested"])
+                    self.assertEqual(names(), ["nested", "alpha"])
                     await pilot.press("backspace")
                     await wait_for_scan(app, pilot)
                     self.assertEqual(app.path, root)
-                    self.assertEqual(names(), ["Beta", "aardvark", "Zulu"])
+                    self.assertEqual(names(), ["Zulu", "Beta", "aardvark"])
                     self.assertEqual(selected(), "Zulu")
                     self.assertEqual(scan_mock.call_count, 3)
 

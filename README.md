@@ -24,15 +24,14 @@ DiskSee opens your home directory by default. Pass an optional directory path to
 | Enter | Open the selected directory |
 | Backspace | Scan the parent directory |
 | Esc | Cancel the current scan and show partial results |
-| S | Sort by allocated size, largest first |
-| N | Sort by name, A–Z without regard to case |
-| C | Sort by recursive item count, most items first |
+| S | Toggle between allocated size (largest first) and case-insensitive name (A–Z) |
 | O | Reverse the current sort order |
+| R | Refresh the current directory and filesystem capacity |
 | Q | Quit |
 
-Sorting uses the current scan results and keeps the selected entry selected. The sort mode and direction carry across directory navigation. The active Name or Size column shows a direction arrow. Count sorting shows `Count ↑` or `Count ↓` in the header, abbreviated to `C↑` or `C↓` in narrow terminals.
+Refresh keeps the current listing visible while rescanning and preserves the sort order and selected entry if it still exists in the new results. While a scan is active, DiskSee ignores additional refresh and navigation requests until the scan finishes or cancellation is processed.
 
-Item count measures scanned descendants, including directory and symlink entries. Each hard-linked name counts as an item even though its allocated size is charged only once per scan. Incomplete scans can undercount descendants.
+Sorting uses the current scan results and preserves the selected entry. Switching sort modes restores that mode's default direction. The sort mode and direction carry across directory navigation, and the active Name or Size column shows a direction arrow.
 
 Background scans include hidden entries, count hard links once per scan, and account for symlink entries without following their targets. The header reports progress and identifies empty directories, incomplete scans, and cancelled scans. A `!` beside an entry indicates a filesystem error in the entry or one of its descendants.
 
