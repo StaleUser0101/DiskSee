@@ -19,6 +19,7 @@ LINUX_FILES = (
     *METADATA, "install.sh", "uninstall.sh", "disksee.desktop", "scripts/user_install.py",
 )
 SOURCE_FILES = (*LINUX_FILES, "scripts/package_release.py", "pyproject.toml", "MANIFEST.in")
+DOCUMENTATION_ASSETS = ("assets", "docs/screenshots")
 ZIP_MINIMUM_EPOCH = 315532800
 
 
@@ -32,7 +33,7 @@ def copy_files(source, destination, names):
 def clean_source(destination):
     copy_files(ROOT, destination, SOURCE_FILES)
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info")
-    for name in ("src", "assets", "tests"):
+    for name in ("src", "tests", *DOCUMENTATION_ASSETS):
         shutil.copytree(ROOT / name, destination / name, ignore=ignore)
 
 
@@ -116,7 +117,8 @@ def build_release(output, version, epoch):
 
         bundle = work / f"disksee-{version}-linux"
         copy_files(source, bundle, LINUX_FILES)
-        shutil.copytree(source / "assets", bundle / "assets")
+        for name in DOCUMENTATION_ASSETS:
+            shutil.copytree(source / name, bundle / name)
         shutil.copyfile(wheel, bundle / wheel.name)
         linux = work / f"{bundle.name}.tar.gz"
         linux_archive(bundle, linux, epoch)

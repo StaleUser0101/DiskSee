@@ -1,3 +1,4 @@
 include install.sh uninstall.sh disksee.desktop
 include scripts/user_install.py scripts/package_release.py
 recursive-include assets *.png
+recursive-include docs/screenshots *.png
