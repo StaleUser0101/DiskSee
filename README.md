@@ -42,7 +42,7 @@ DiskSee is designed for inspecting local disk usage. File and directory deletion
 
 The native Arch package is the recommended installation method on Omarchy, CachyOS, and other Arch-based distributions with compatible dependencies. The release package was built for system Python 3.14 and requires Rich 14.2 through 15.x, Textual 8.2.8 through 8.x, and `hicolor-icon-theme`. Pacman manages these dependencies. The native package has been manually tested on Omarchy and CachyOS, and removal was tested on Omarchy.
 
-Once the Arch assets are published, download `disksee-0.1.0-1-any.pkg.tar.zst` and `SHA256SUMS-arch` from the [DiskSee v0.1.0 GitHub release](https://github.com/StaleUser0101/DiskSee/releases/tag/v0.1.0) into the same directory. Until then, use the [standalone installer](#standalone-per-user-installation) or [build the native package](#build-the-native-arch-package).
+Download [disksee-0.1.0-1-any.pkg.tar.zst](https://github.com/StaleUser0101/DiskSee/releases/download/v0.1.0/disksee-0.1.0-1-any.pkg.tar.zst) and [SHA256SUMS-arch](https://github.com/StaleUser0101/DiskSee/releases/download/v0.1.0/SHA256SUMS-arch) into the same directory. Both files are attached to the [DiskSee v0.1.0 GitHub release](https://github.com/StaleUser0101/DiskSee/releases/tag/v0.1.0).
 
 From the download directory, verify the package against the Arch checksum manifest.
 
