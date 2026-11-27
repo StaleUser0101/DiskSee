@@ -38,7 +38,44 @@ DiskSee is designed for inspecting local disk usage. File and directory deletion
 
 ## Install on Linux
 
-DiskSee installs per user on Omarchy and other Linux distributions. Use Python 3.11 or newer with `venv` and `ensurepip`. On Debian or Ubuntu, the `python3-venv` package provides virtual environment support. On Omarchy or Arch, use the distribution's `python` package. The installer needs PyPI access to resolve runtime dependencies, and it also resolves build dependencies when installing from a source checkout.
+### Omarchy, CachyOS, and Arch-based distributions
+
+The native Arch package is the recommended installation method on Omarchy, CachyOS, and other Arch-based distributions with compatible dependencies. The release package was built for system Python 3.14 and requires Rich 14.2 through 15.x, Textual 8.2.8 through 8.x, and `hicolor-icon-theme`. Pacman manages these dependencies. The native package has been manually tested on Omarchy and CachyOS, and removal was tested on Omarchy.
+
+Once the Arch assets are published, download `disksee-0.1.0-1-any.pkg.tar.zst` and `SHA256SUMS-arch` from the [DiskSee v0.1.0 GitHub release](https://github.com/StaleUser0101/DiskSee/releases/tag/v0.1.0) into the same directory. Until then, use the [standalone installer](#standalone-per-user-installation) or [build the native package](#build-the-native-arch-package).
+
+From the download directory, verify the package against the Arch checksum manifest.
+
+```sh
+sha256sum -c SHA256SUMS-arch
+```
+
+If verification reports `disksee-0.1.0-1-any.pkg.tar.zst: OK`, install the package and check the version.
+
+```sh
+sudo pacman -U disksee-0.1.0-1-any.pkg.tar.zst
+disksee --version
+```
+
+Remove DiskSee with Pacman. Shared dependencies stay installed.
+
+```sh
+sudo pacman -R disksee
+```
+
+#### Migrate from a standalone installation
+
+Close DiskSee and uninstall the per-user copy before installing the native package. Use the original `XDG_DATA_HOME` setting and run the standalone uninstaller without sudo.
+
+```sh
+"${XDG_DATA_HOME:-$HOME/.local/share}/disksee/current/uninstall.sh"
+```
+
+You can also run `./uninstall.sh` from the extracted standalone release. The uninstaller removes the managed copy in `~/.local/bin` and its per-user launcher and icon. The per-user command can take precedence depending on your `PATH`, and the per-user launcher can take precedence in the application menu. After installing the native package, run `command -v disksee` in a fresh shell to confirm it resolves to `/usr/bin/disksee`.
+
+### Standalone per-user installation
+
+Use the standalone installer on other Linux distributions or when the native Arch package's dependencies are unavailable. Use Python 3.11 or newer with `venv` and `ensurepip`. On Debian or Ubuntu, the `python3-venv` package provides virtual environment support. On Omarchy or Arch, use the distribution's `python` package. The installer needs PyPI access to resolve runtime dependencies, and it also resolves build dependencies when installing from a source checkout.
 
 Extract `disksee-0.1.0-linux.tar.gz` and run the installer from the extracted directory. The same command works from a complete source checkout.
 
@@ -71,6 +108,16 @@ python3 -m venv .venv
 .venv/bin/disksee
 .venv/bin/disksee /path/to/directory
 ```
+
+### Build the native Arch package
+
+On an Arch-based system with `base-devel` installed, run the following as a regular user from a checkout containing `PKGBUILD`.
+
+```sh
+makepkg --syncdeps
+```
+
+Pacman installs missing runtime and build dependencies, including `python-build`, `python-installer`, and `python-setuptools`. The recipe downloads and verifies the v0.1.0 source archive, builds a wheel with the system Python tools, and runs the test suite. It creates `disksee-0.1.0-1-any.pkg.tar.zst` in the checkout by default. Use the same Python minor version on the build and target systems.
 
 ### Build release artifacts
 
