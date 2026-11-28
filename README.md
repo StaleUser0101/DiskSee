@@ -38,6 +38,24 @@ DiskSee is designed for inspecting local disk usage. File and directory deletion
 
 ## Install on Linux
 
+Run the quick installer from an interactive terminal as your regular user.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/StaleUser0101/DiskSee/main/install.sh | bash
+```
+
+To inspect the script before running it, download it first and open it with your editor or pager.
+
+```sh
+curl -fsSLo disksee-install.sh https://raw.githubusercontent.com/StaleUser0101/DiskSee/main/install.sh
+less disksee-install.sh
+bash disksee-install.sh --quick
+```
+
+The installer checks the latest stable release and asks for confirmation. Omarchy, CachyOS, and other Arch-based distributions default to Pacman. The native package must match your system Python, and Pacman must be able to resolve its dependencies. Other Linux distributions use the per-user installer with Python 3.11 or newer, `venv`, `ensurepip`, and access to PyPI. Pass `--quick --standalone` to the downloaded script to select the per-user method on Arch.
+
+When switching to Pacman, the installer verifies the native command before deactivating the per-user command and launcher. It prints the location of the previous release and its uninstaller so you can remove the recovery copy. When switching to the per-user installation, the native package stays installed as a fallback. Run `~/.local/bin/disksee` to select the per-user copy explicitly.
+
 ### Omarchy, CachyOS, and Arch-based distributions
 
 The native Arch package is the recommended installation method on Omarchy, CachyOS, and other Arch-based distributions with compatible dependencies. The release package was built for system Python 3.14 and requires Rich 14.2 through 15.x, Textual 8.2.8 through 8.x, and `hicolor-icon-theme`. Pacman manages these dependencies. The native package has been manually tested on Omarchy and CachyOS, and removal was tested on Omarchy.
