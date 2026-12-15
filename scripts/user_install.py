@@ -191,12 +191,40 @@ def prepare_release(source, release, command):
     share = release / "share"
     share.mkdir()
     shutil.copyfile(source / "assets" / "disksee-icon.png", share / "disksee.png")
+    shutil.copyfile(source / "assets/disksee.svg.tpl", share / "disksee.svg.tpl")
     template = (source / "disksee.desktop").read_text(encoding="utf-8")
     (share / "disksee.desktop").write_text(desktop_entry(template, command), encoding="utf-8")
     (release / "scripts").mkdir()
     shutil.copyfile(source / "scripts" / "user_install.py", release / "scripts" / "user_install.py")
     shutil.copyfile(source / "uninstall.sh", release / "uninstall.sh").chmod(0o755)
     install_package(source, release)
+
+
+def icon_overlays(app, installing):
+    # Omarchy reads these directories relative to HOME even with custom XDG paths.
+    home = Path.home()
+    target = app / "current/share/disksee.svg.tpl"
+    overlays = {}
+    for name in ("arcade", "papercraft"):
+        directory = home / ".config/omarchy/icons" / name
+        path = directory / target.name
+        if linked_to(path, target):
+            overlays[path] = target
+        elif (installing and shutil.which("omarchy-theme-icon-palette")
+              and not directory.is_symlink() and not present(directory / ".git")
+              and not present(path) and not present(directory / "disksee.svg")):
+            overlays[path] = target
+    return overlays
+
+
+def refresh_icons(overlays):
+    if overlays and shutil.which("omarchy-theme-set-icons"):
+        try:
+            env = os.environ.copy()
+            env.setdefault("OMARCHY_PATH", "/usr/share/omarchy")
+            subprocess.run(["omarchy-theme-set-icons"], env=env, check=True)
+        except (OSError, subprocess.CalledProcessError):
+            print("DiskSee icon refresh deferred until the next theme change.", file=sys.stderr)
 
 
 def install(source, app, links):
@@ -229,7 +257,8 @@ def install(source, app, links):
         else:
             raise InstallError("The active installation changed during setup.")
         switched = True
-        for path, target in links.items():
+        overlays = icon_overlays(app, installing=True)
+        for path, target in (links | overlays).items():
             if not linked_to(path, target):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.symlink_to(target)
@@ -249,6 +278,7 @@ def install(source, app, links):
             if new_app:
                 remove_empty_app(app)
 
+    refresh_icons(overlays)
     clean_releases(app, keep=release)
     print(f"Installed DiskSee for this user. Command: {command}")
     if str(command.parent) not in os.get_exec_path():
@@ -265,13 +295,15 @@ def uninstall(app, links):
     release = active_release(app)
     for entry in managed_releases(app):
         check_release_mounts(entry)
-    for path, target in links.items():
+    overlays = icon_overlays(app, installing=False)
+    for path, target in (links | overlays).items():
         if linked_to(path, target):
             path.unlink()
         elif present(path):
             print(f"Left unrelated file in place: {path}")
     if release is not None:
         (app / "current").unlink()
+    refresh_icons(overlays)
     clean_releases(app)
     if not remove_empty_app(app):
         print(f"Left unrecognized files in place in {app}.")

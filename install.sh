@@ -323,8 +323,10 @@ def migration_lock(local, app, links, expected):
 def retire_standalone(app, links, release):
     current = app / "current"
     removed = []
+    overlays = {Path.home() / ".config/omarchy/icons" / name / "disksee.svg.tpl":
+                current / "share/disksee.svg.tpl" for name in ("arcade", "papercraft")}
     try:
-        for path, target in (*links.items(), (current, Path(release.name))):
+        for path, target in (*overlays.items(), *links.items(), (current, Path(release.name))):
             if path.is_symlink() and path.readlink() == target:
                 removed.append((path, target))
                 path.unlink()

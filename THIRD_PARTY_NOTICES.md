@@ -1,6 +1,6 @@
 # Third-party notices
 
-DiskSee 0.1.0 is licensed under the [MIT License](LICENSE), copyright (c) 2026 StaleUser0101. The following notices apply to upstream dependencies. DiskSee's source distribution and wheel contain this notice file and install Python dependencies as separate packages.
+DiskSee 0.2.0 is licensed under the [MIT License](LICENSE), copyright (c) 2026 StaleUser0101. The following notices apply to upstream dependencies. DiskSee's source distribution and wheel contain this notice file and install Python dependencies as separate packages.
 
 ## Python runtime dependencies
 

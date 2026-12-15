@@ -6,7 +6,7 @@
   <img src="assets/disksee-logo-light.png" alt="DiskSee — See where your space goes." width="720">
 </picture>
 
-DiskSee is a read-only terminal disk usage analyzer for Linux inspired by ncdu. Version 0.1.0 scans directories in the background and displays allocated disk space.
+DiskSee is a read-only terminal disk usage analyzer for Linux inspired by ncdu. DiskSee scans directories in the background and displays allocated disk space.
 
 DiskSee is designed for inspecting local disk usage. File and directory deletion, search, and network storage support are intentionally outside the project's scope.
 
@@ -37,6 +37,8 @@ DiskSee is designed for inspecting local disk usage. File and directory deletion
 *Press **?** to open the full shortcut reference.*
 
 ## Install on Linux
+
+The download links below refer to the published 0.1.0 release. Automatic launcher colors are in the 0.2.0 development version.
 
 Run the quick installer from an interactive terminal as your regular user.
 
@@ -135,7 +137,7 @@ On an Arch-based system with `base-devel` installed, run the following as a regu
 makepkg --syncdeps
 ```
 
-Pacman installs missing runtime and build dependencies, including `python-build`, `python-installer`, and `python-setuptools`. The recipe downloads and verifies the v0.1.0 source archive, builds a wheel with the system Python tools, and runs the test suite. It creates `disksee-0.1.0-1-any.pkg.tar.zst` in the checkout by default. Use the same Python minor version on the build and target systems.
+Pacman installs missing runtime and build dependencies, including `python-build`, `python-installer`, and `python-setuptools`. The recipe uses the v0.2.0 source archive (place the locally built source archive next to PKGBUILD before publication), builds a wheel with the system Python tools, and runs the test suite. It creates `disksee-0.2.0-1-any.pkg.tar.zst` in the checkout by default. Use the same Python minor version on the build and target systems.
 
 ### Build release artifacts
 
@@ -218,6 +220,12 @@ Run the test suite from the project directory.
 On Omarchy 4.5.0, the applied palette is available at `~/.local/state/omarchy/current/theme/colors.toml`. Omarchy merges stock themes with user themes from `~/.config/omarchy/themes/` before publishing the active palette. Reading that palette allows stock themes, custom themes, and overrides to use the same integration.
 
 The theme adapter reads the active palette at startup and refreshes after Omarchy replaces the theme directory. It uses the palette's colors and light or dark mode where available. Other Linux desktops and unreadable or invalid palettes use a built-in palette.
+
+### Launcher icon (0.2.0)
+
+On Omarchy 4.6 with Arcade or Papercraft, changing the theme recolors the usage segments and drive light even when DiskSee is closed. Stock, custom and light themes use Omarchy’s native icon palette. The shell refreshes automatically. Original, other sets without a DiskSee template, missing palettes and other Linux desktops use the orange PNG by default.
+
+The Arch package supplies templates in the two built-in sets. The standalone installer links templates under `~/.config/omarchy/icons/{arcade,papercraft}/`, skipping existing overrides and cloned sets. Removal unlinks only managed templates. Neither method changes the selected set or installs a theme hook. If a session is unavailable during package installation or removal, Omarchy reconciles its cached icons on the next theme change.
 
 ## License
 

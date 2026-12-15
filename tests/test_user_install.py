@@ -15,8 +15,9 @@ class UserInstallTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name) / "home"
         self.data = Path(temporary.name) / "xdg-data"
-        with patch.dict(os.environ, {"HOME": str(self.home), "XDG_DATA_HOME": str(self.data)}):
-            _, self.app, self.links = user_install.install_paths()
+        self.enterContext(patch.dict(os.environ, {"HOME": str(self.home), "XDG_DATA_HOME": str(self.data)}))
+        self.enterContext(patch.object(user_install.shutil, "which", return_value=None))
+        _, self.app, self.links = user_install.install_paths()
 
     def test_foreign_public_entry_and_data_directory_are_never_replaced(self):
         command = next(iter(self.links))
