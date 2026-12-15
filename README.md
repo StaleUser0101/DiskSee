@@ -38,7 +38,7 @@ DiskSee is designed for inspecting local disk usage. File and directory deletion
 
 ## Install on Linux
 
-The download links below refer to the published 0.1.0 release. Automatic launcher colors are in the 0.2.0 development version.
+DiskSee 0.2.0 includes [automatic launcher icon colors](#launcher-icon-020) on Omarchy.
 
 Run the quick installer from an interactive terminal as your regular user.
 
@@ -62,7 +62,7 @@ When switching to Pacman, the installer verifies the native command before deact
 
 The native Arch package is the recommended installation method on Omarchy, CachyOS, and other Arch-based distributions with compatible dependencies. The release package was built for system Python 3.14 and requires Rich 14.2 through 15.x, Textual 8.2.8 through 8.x, and `hicolor-icon-theme`. Pacman manages these dependencies. The native package has been manually tested on Omarchy and CachyOS, and removal was tested on Omarchy.
 
-Download [disksee-0.1.0-1-any.pkg.tar.zst](https://github.com/StaleUser0101/DiskSee/releases/download/v0.1.0/disksee-0.1.0-1-any.pkg.tar.zst) and [SHA256SUMS-arch](https://github.com/StaleUser0101/DiskSee/releases/download/v0.1.0/SHA256SUMS-arch) into the same directory. Both files are attached to the [DiskSee v0.1.0 GitHub release](https://github.com/StaleUser0101/DiskSee/releases/tag/v0.1.0).
+Download [disksee-0.2.0-1-any.pkg.tar.zst](https://github.com/StaleUser0101/DiskSee/releases/download/v0.2.0/disksee-0.2.0-1-any.pkg.tar.zst) and [SHA256SUMS-arch](https://github.com/StaleUser0101/DiskSee/releases/download/v0.2.0/SHA256SUMS-arch) into the same directory. Both files are attached to the [DiskSee v0.2.0 GitHub release](https://github.com/StaleUser0101/DiskSee/releases/tag/v0.2.0).
 
 From the download directory, verify the package against the Arch checksum manifest.
 
@@ -70,10 +70,10 @@ From the download directory, verify the package against the Arch checksum manife
 sha256sum -c SHA256SUMS-arch
 ```
 
-If verification reports `disksee-0.1.0-1-any.pkg.tar.zst: OK`, install the package and check the version.
+If verification reports `disksee-0.2.0-1-any.pkg.tar.zst: OK`, install the package and check the version.
 
 ```sh
-sudo pacman -U disksee-0.1.0-1-any.pkg.tar.zst
+sudo pacman -U disksee-0.2.0-1-any.pkg.tar.zst
 disksee --version
 ```
 
@@ -97,7 +97,9 @@ You can also run `./uninstall.sh` from the extracted standalone release. The uni
 
 Use the standalone installer on other Linux distributions or when the native Arch package's dependencies are unavailable. Use Python 3.11 or newer with `venv` and `ensurepip`. On Debian or Ubuntu, the `python3-venv` package provides virtual environment support. On Omarchy or Arch, use the distribution's `python` package. The installer needs PyPI access to resolve runtime dependencies, and it also resolves build dependencies when installing from a source checkout.
 
-Extract `disksee-0.1.0-linux.tar.gz` and run the installer from the extracted directory. The same command works from a complete source checkout.
+Download [disksee-0.2.0-linux.tar.gz](https://github.com/StaleUser0101/DiskSee/releases/download/v0.2.0/disksee-0.2.0-linux.tar.gz) and [SHA256SUMS](https://github.com/StaleUser0101/DiskSee/releases/download/v0.2.0/SHA256SUMS) into the same directory. Run `sha256sum --ignore-missing -c SHA256SUMS` and confirm `disksee-0.2.0-linux.tar.gz: OK`.
+
+Extract the archive and run the installer from the extracted directory. The same command works from a complete source checkout.
 
 ```sh
 ./install.sh
@@ -137,7 +139,7 @@ On an Arch-based system with `base-devel` installed, run the following as a regu
 makepkg --syncdeps
 ```
 
-Pacman installs missing runtime and build dependencies, including `python-build`, `python-installer`, and `python-setuptools`. The recipe uses the v0.2.0 source archive (place the locally built source archive next to PKGBUILD before publication), builds a wheel with the system Python tools, and runs the test suite. It creates `disksee-0.2.0-1-any.pkg.tar.zst` in the checkout by default. Use the same Python minor version on the build and target systems.
+Pacman installs missing runtime and build dependencies, including `python-build`, `python-installer`, and `python-setuptools`. The recipe uses the v0.2.0 source archive, builds a wheel with the system Python tools, and runs the test suite. It creates `disksee-0.2.0-1-any.pkg.tar.zst` in the checkout by default. Use the same Python minor version on the build and target systems. For distribution, follow the [clean chroot build procedure](docs/arch-build.md).
 
 ### Build release artifacts
 
